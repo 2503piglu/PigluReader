@@ -57,6 +57,7 @@ import mihon.core.navigation.LocalAssistUrl
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaNotesRoute
 import mihon.core.navigation.MangaRoute
+import mihon.core.navigation.MergeSearchRoute
 import mihon.core.navigation.MigrationConfigRoute
 import mihon.core.navigation.Navigator
 import mihon.core.navigation.TrackInfoDialogRoute
@@ -167,6 +168,9 @@ fun MangaScreen(
         },
         onMigrateClicked = {
             navigator.push(MigrationConfigRoute(successState.manga.id))
+        }.takeIf { successState.manga.favorite },
+        onMergeClicked = {
+            navigator.push(MergeSearchRoute(successState.manga.id))
         }.takeIf { successState.manga.favorite },
         onEditNotesClicked = { navigator.push(MangaNotesRoute(mangaId = successState.manga.id)) },
         onMultiBookmarkClicked = viewModel::bookmarkChapters,

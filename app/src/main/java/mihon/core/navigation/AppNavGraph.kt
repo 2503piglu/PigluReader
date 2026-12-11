@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.ui.browse.extension.ExtensionFilterScreen
 import eu.kanade.tachiyomi.ui.browse.extension.details.ExtensionDetailsScreen
 import eu.kanade.tachiyomi.ui.browse.extension.details.SourcePreferencesScreen
 import eu.kanade.tachiyomi.ui.browse.migration.manga.MigrateMangaScreen
+import eu.kanade.tachiyomi.ui.browse.merge.MergeSearchScreen
 import eu.kanade.tachiyomi.ui.browse.migration.search.MigrateSearchScreen
 import eu.kanade.tachiyomi.ui.browse.migration.search.MigrateSourceSearchScreen
 import eu.kanade.tachiyomi.ui.browse.source.SourcesFilterScreen
@@ -104,6 +105,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<MigrateSearchRoute> { route ->
         MigrateSearchScreen(route.mangaId)
+    }
+    entry<MergeSearchRoute> { route ->
+        MergeSearchScreen(route.mangaId)
     }
     entry<MigrateSourceSearchRoute> { route ->
         MigrateSourceSearchScreen(route.currentMangaId, route.sourceId, route.query)

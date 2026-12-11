@@ -60,6 +60,9 @@ data class MigrateMangaRoute(val sourceId: Long) : NavKey
 data class MigrateSearchRoute(val mangaId: Long) : NavKey
 
 @Serializable
+data class MergeSearchRoute(val mangaId: Long) : NavKey
+
+@Serializable
 data class MigrateSourceSearchRoute(
     val currentMangaId: Long,
     val sourceId: Long,

@@ -1,0 +1,42 @@
+import kotlin.Boolean;
+
+-- PigluReader customization: links two or more manga (possibly from different sources) into one
+-- "merged" library entry so the library updater checks every linked source and keeps whichever
+-- posts a chapter first, instead of being stuck with a single source's release schedule.
+CREATE TABLE merged_manga_ref(
+    id INTEGER NOT NULL PRIMARY KEY,
+    merge_id INTEGER NOT NULL, -- id of the virtual merged manga (source_id = MergedSource.ID) that holds this link
+    manga_id INTEGER NOT NULL, -- id of the real manga this merge links to
+    get_chapter_updates INTEGER AS Boolean NOT NULL,
+    is_info_manga INTEGER AS Boolean NOT NULL, -- whose title/cover/description the merged entry mirrors
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    UNIQUE(merge_id, manga_id)
+);
+
+CREATE INDEX merged_manga_ref_merge_id_index ON merged_manga_ref(merge_id);
+CREATE INDEX merged_manga_ref_manga_id_index ON merged_manga_ref(manga_id);
+
+getReferencesByMergeId:
+SELECT * FROM merged_manga_ref WHERE merge_id = :mergeId;
+
+getMangaIdsByMergeId:
+SELECT manga_id FROM merged_manga_ref WHERE merge_id = :mergeId;
+
+getMergeIdByMangaId:
+SELECT merge_id FROM merged_manga_ref WHERE manga_id = :mangaId LIMIT 1;
+
+insert:
+INSERT INTO merged_manga_ref(merge_id, manga_id, get_chapter_updates, is_info_manga)
+VALUES (:mergeId, :mangaId, :getChapterUpdates, :isInfoManga);
+
+deleteById:
+DELETE FROM merged_manga_ref WHERE id = :id;
+
+deleteByMergeId:
+DELETE FROM merged_manga_ref WHERE merge_id = :mergeId;
+
+selectLastInsertedRowId:
+SELECT last_insert_rowid();

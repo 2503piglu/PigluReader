@@ -23,6 +23,7 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -101,6 +102,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     @Inject private lateinit var filterChaptersForDownload: FilterChaptersForDownload
 
     @Inject private lateinit var updateMangaFromRemote: UpdateMangaFromRemote
+
+    @Inject private lateinit var mergedSource: MergedSource
 
     @Inject private lateinit var notifier: LibraryUpdateNotifier
 
@@ -355,6 +358,14 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         updateDetails: Boolean,
         fetchWindow: ClosedRange<Instant>,
     ): List<Chapter> {
+        // PigluReader customization: a merged manga has no chapters of its own to fetch - refresh
+        // every source it links to instead. Each source's own real manga gets its own download,
+        // so no further download pass is needed for the merged entry itself.
+        if (manga.source == MergedSource.ID) {
+            mergedSource.fetchChaptersAndSync(manga, downloadChapters = true)
+            return emptyList()
+        }
+
         val source = sourceManager.getOrStub(manga.source)
 
         val update = updateMangaFromRemote(
