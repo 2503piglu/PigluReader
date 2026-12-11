@@ -36,13 +36,9 @@ class AppUpdateChecker(
     }
 }
 
-val GITHUB_REPO: String by lazy {
-    if (isNightlyBuildType) {
-        "mihonapp/mihon-preview"
-    } else {
-        "mihonapp/mihon"
-    }
-}
+// PigluReader customization: every build (nightly or release) is published from the same repo,
+// built straight off `main` by CI, so there's only ever one place to check.
+val GITHUB_REPO: String = "2503piglu/PigluReader"
 
 val RELEASE_TAG: String by lazy {
     if (isNightlyBuildType) {

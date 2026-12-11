@@ -14,6 +14,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ### Added
 - Bundle the Keiyoushi extension repository by default, so sources are available right after install without adding a repo manually
 - Add a "Merge with another source" action on the manga screen, linking a followed title to the same title on another source. New chapters are checked across every linked source and whichever one posts a chapter first is what you read, instead of being stuck on one source's own schedule
+- Check for updates straight from the PigluReader GitHub repository, and build and publish a new release automatically on every push to `main`, so new versions no longer need to be installed by hand
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
   - Match background and transition page colors to the old reader ([@AntsyLich](https://github.com/AntsyLich)) ([#3765](https://github.com/mihonapp/mihon/pull/3765))
   - Support the Fit width, Fit height and Original size scale types and the zoom start position ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3801](https://github.com/mihonapp/mihon/pull/3801))
