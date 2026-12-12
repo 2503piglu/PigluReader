@@ -297,7 +297,7 @@ private fun ExtensionItem(
     onClickItemSecondaryAction: (Extension) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (extension, installStep) = item
+    val (extension, installStep, sourcesInUse) = item
     val store = when (extension) {
         is Extension.Available -> extension.store
         is Extension.Installed -> extension.store
@@ -324,6 +324,7 @@ private fun ExtensionItem(
             extension = extension,
             installStep = installStep,
             store = store,
+            sourcesInUse = sourcesInUse,
             modifier = Modifier.weight(1f),
         )
     }
@@ -334,6 +335,7 @@ private fun ExtensionItemContent(
     extension: Extension,
     installStep: InstallStep,
     store: ExtensionStore?,
+    sourcesInUse: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -356,7 +358,7 @@ private fun ExtensionItemContent(
             )
         }
 
-        ExtensionItemMetadata(extension = extension, installStep = installStep)
+        ExtensionItemMetadata(extension = extension, installStep = installStep, sourcesInUse = sourcesInUse)
     }
 }
 
@@ -399,6 +401,7 @@ private fun ExtensionItemIcon(
 private fun ExtensionItemMetadata(
     extension: Extension,
     installStep: InstallStep,
+    sourcesInUse: Boolean,
     modifier: Modifier = Modifier,
 ) {
     FlowRow(
@@ -442,6 +445,13 @@ private fun ExtensionItemMetadata(
             (extension as? Extension.Loaded)
                 ?.takeIf { !it.isShared }
                 ?.let { MR.strings.ext_installer_private to MaterialTheme.colorScheme.onSurfaceVariant },
+            (extension as? Extension.Loaded)?.let {
+                if (sourcesInUse) {
+                    MR.strings.ext_in_use to MaterialTheme.colorScheme.primary
+                } else {
+                    MR.strings.ext_not_in_use to MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            },
         )
         notable.forEach { (label, color) ->
             ExtensionPill(text = stringResource(label), color = color)

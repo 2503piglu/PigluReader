@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import mihon.domain.manga.interactor.GetInUseSourceIds
 import tachiyomi.i18n.MR
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -49,6 +50,7 @@ class ExtensionsViewModel(
     basePreferences: BasePreferences,
     private val extensionManager: ExtensionManager,
     private val getExtensions: GetExtensionsByType,
+    private val getInUseSourceIds: GetInUseSourceIds,
     private val context: Context,
 ) : ViewModel() {
 
@@ -64,8 +66,12 @@ class ExtensionsViewModel(
 
     private val isRefreshing = MutableStateFlow(false)
 
-    private fun extensionMapper(map: Map<String, InstallStep>): (Extension) -> ExtensionUiModel.Item = {
-        ExtensionUiModel.Item(it, map[it.pkgName] ?: InstallStep.Idle)
+    private fun extensionMapper(
+        map: Map<String, InstallStep>,
+        inUseSourceIds: Set<Long> = emptySet(),
+    ): (Extension) -> ExtensionUiModel.Item = {
+        val sourcesInUse = (it as? Extension.Loaded)?.sources?.any { source -> source.id in inUseSourceIds } == true
+        ExtensionUiModel.Item(it, map[it.pkgName] ?: InstallStep.Idle, sourcesInUse)
     }
 
     @Suppress("LocalVariableName")
@@ -77,6 +83,7 @@ class ExtensionsViewModel(
         currentDownloads,
         getExtensions.subscribe(),
     ) { predicate, downloads, (_updates, _loaded, _available, _notLoaded) ->
+        val inUseSourceIds = getInUseSourceIds.await()
         buildMap {
             val updates = _updates.filter(predicate).map(extensionMapper(downloads))
             if (updates.isNotEmpty()) {
@@ -88,7 +95,7 @@ class ExtensionsViewModel(
                 put(ExtensionUiModel.Header.Resource(MR.strings.ext_not_loaded), notLoaded)
             }
 
-            val loaded = _loaded.filter(predicate).map(extensionMapper(downloads))
+            val loaded = _loaded.filter(predicate).map(extensionMapper(downloads, inUseSourceIds))
             if (loaded.isNotEmpty()) {
                 put(ExtensionUiModel.Header.Resource(MR.strings.ext_installed), loaded)
             }
@@ -274,6 +281,7 @@ object ExtensionUiModel {
     data class Item(
         val extension: Extension,
         val installStep: InstallStep,
+        val sourcesInUse: Boolean = false,
     ) {
         val key: String
             get() = when (extension) {

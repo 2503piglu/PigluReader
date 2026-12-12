@@ -67,6 +67,13 @@ fun LibraryTab() {
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val autoMergeMessage by viewModel.autoMergeMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(autoMergeMessage) {
+        val message = autoMergeMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearAutoMergeMessage()
+    }
+
     val onClickRefresh: suspend (Category?) -> Boolean = { category ->
         val started = LibraryUpdateWorker.startNow(context.workManager, category)
         scope.launch {
@@ -108,6 +115,19 @@ fun LibraryTab() {
                             )
                         }
                     }
+                },
+                onClickAutoMergeLibrary = {
+                    viewModel.autoMergeLibraryForLatestUpdates(
+                        startedMessage = context.stringResource(MR.strings.auto_merge_library_started),
+                        resultMessage = { sourcesAdded, mangaLinked ->
+                            context.stringResource(
+                                MR.strings.auto_merge_library_result,
+                                sourcesAdded,
+                                mangaLinked,
+                            )
+                        },
+                        noMatchesMessage = context.stringResource(MR.strings.auto_merge_library_no_matches),
+                    )
                 },
                 searchQuery = state.searchQuery,
                 onSearchQueryChange = viewModel::search,
