@@ -16,6 +16,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import kotlinx.coroutines.Dispatchers
@@ -178,6 +179,20 @@ class ExtensionsViewModel(
     fun installExtension(extension: Extension.Available) {
         viewModelScope.launch(Dispatchers.IO) {
             extensionManager.installExtension(extension).collectToInstallUpdate(extension)
+        }
+    }
+
+    /**
+     * PigluReader customization: installs every bundled-repo extension in one go, so merging a
+     * title into other sources doesn't first require installing them one at a time.
+     */
+    fun installAllAvailableExtensions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            state.value.items.values.flatten()
+                .map { it.extension }
+                .filterIsInstance<Extension.Available>()
+                .filter { it.libVersion in ExtensionLoader.SUPPORTED_LIB_VERSIONS }
+                .forEach(::installExtension)
         }
     }
 

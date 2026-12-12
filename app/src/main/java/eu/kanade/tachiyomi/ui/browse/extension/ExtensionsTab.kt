@@ -55,6 +55,10 @@ fun extensionsTab(
                 title = stringResource(MR.strings.extensionStores),
                 onClick = { navigator.push(ExtensionStoresRoute) },
             ),
+            AppBar.OverflowAction(
+                title = stringResource(MR.strings.ext_install_all),
+                onClick = extensionsViewModel::installAllAvailableExtensions,
+            ),
         ),
         content = { contentPadding, _ ->
             val state by extensionsViewModel.state.collectAsStateWithLifecycle()
