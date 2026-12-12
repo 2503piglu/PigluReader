@@ -98,11 +98,13 @@ import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.chapter.service.missingChaptersCount
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.model.applyFilter
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
@@ -126,6 +128,7 @@ class MangaViewModel(
     private val downloadManager: DownloadManager,
     private val downloadCache: DownloadCache,
     private val getMangaAndChapters: GetMangaWithChapters,
+    private val getManga: GetManga,
     private val getDuplicateLibraryManga: GetDuplicateLibraryManga,
     private val getAvailableScanlators: GetAvailableScanlators,
     private val getExcludedScanlators: GetExcludedScanlators,
@@ -593,10 +596,17 @@ class MangaViewModel(
         return downloadProgress[chapterId] ?: 0
     }
 
-    private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
+    private suspend fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
         val isLocal = manga.isLocal()
         val queuedDownloads = if (isLocal) emptyMap() else downloadManager.getQueuedDownloadsByChapterId()
-        val downloadedChapterIds = if (isLocal) emptySet() else downloadManager.getDownloadedChapterIds(this, manga)
+        val downloadedChapterIds = when {
+            isLocal -> emptySet()
+            // A merged chapter list spans several real sources, each with its own download
+            // folder, so the lookup has to run per originating manga instead of against the
+            // virtual merge entry (whose title/source id match no download folder on disk).
+            manga.source == MERGED_SOURCE_ID -> getMergedDownloadedChapterIds(this)
+            else -> downloadManager.getDownloadedChapterIds(this, manga)
+        }
         return map { chapter ->
             val activeDownload = queuedDownloads[chapter.id]
             val downloaded = isLocal || chapter.id in downloadedChapterIds
@@ -611,6 +621,15 @@ class MangaViewModel(
                 downloadState = downloadState,
             )
         }
+    }
+
+    private suspend fun getMergedDownloadedChapterIds(chapters: List<Chapter>): Set<Long> {
+        return chapters.groupBy { it.mangaId }
+            .flatMap { (childMangaId, childChapters) ->
+                val childManga = getManga.await(childMangaId) ?: return@flatMap emptyList()
+                downloadManager.getDownloadedChapterIds(childChapters, childManga)
+            }
+            .toSet()
     }
 
     /**
@@ -843,7 +862,25 @@ class MangaViewModel(
      */
     private suspend fun downloadChapters(chapters: List<Chapter>) {
         val manga = successState?.manga ?: return
+        if (manga.source == MERGED_SOURCE_ID) {
+            // Each chapter still belongs to its real originating manga/source, which is what
+            // the downloader needs to fetch pages from; the virtual merge entry has neither.
+            forEachMergedChildChapterGroup(chapters) { childManga, childChapters ->
+                downloadManager.downloadChapters(childManga, childChapters)
+            }
+            return
+        }
         downloadManager.downloadChapters(manga, chapters)
+    }
+
+    private suspend fun forEachMergedChildChapterGroup(
+        chapters: List<Chapter>,
+        action: suspend (Manga, List<Chapter>) -> Unit,
+    ) {
+        chapters.groupBy { it.mangaId }.forEach { (childMangaId, childChapters) ->
+            val childManga = getManga.await(childMangaId) ?: return@forEach
+            action(childManga, childChapters)
+        }
     }
 
     /**
@@ -870,7 +907,19 @@ class MangaViewModel(
         // Outlives the screen, which the delete dialog usually closes along with
         appScope.launch {
             try {
-                downloadManager.deleteChapters(chapters, state.manga, state.source)
+                if (state.manga.source == MERGED_SOURCE_ID) {
+                    // Each chapter's download sits under its real originating manga/source,
+                    // not the virtual merge entry, so the delete has to target that instead.
+                    forEachMergedChildChapterGroup(chapters) { childManga, childChapters ->
+                        downloadManager.deleteChapters(
+                            childChapters,
+                            childManga,
+                            sourceManager.getOrStub(childManga.source),
+                        )
+                    }
+                } else {
+                    downloadManager.deleteChapters(chapters, state.manga, state.source)
+                }
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
             }
