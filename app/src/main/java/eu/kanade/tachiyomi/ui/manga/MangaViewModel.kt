@@ -104,6 +104,7 @@ import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.model.applyFilter
+import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
@@ -147,6 +148,7 @@ class MangaViewModel(
     private val sourceManager: SourceManager,
     private val refreshTracks: RefreshTracks,
     private val coverCache: CoverCache,
+    private val mangaMergeRepository: MangaMergeRepository,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -503,9 +505,12 @@ class MangaViewModel(
     /**
      * Returns true if the manga has any downloads.
      */
-    private fun hasDownloads(): Boolean {
-        val manga = successState?.manga ?: return false
-        return downloadManager.getDownloadCount(manga) > 0
+    private suspend fun hasDownloads(): Boolean {
+        val state = successState ?: return false
+        if (state.manga.source == MERGED_SOURCE_ID) {
+            return getMergedDownloadedChapterIds(state.chapters.map { it.chapter }).isNotEmpty()
+        }
+        return downloadManager.getDownloadCount(state.manga) > 0
     }
 
     /**
@@ -513,7 +518,18 @@ class MangaViewModel(
      */
     private fun deleteDownloads() {
         val state = successState ?: return
-        appScope.launch { downloadManager.deleteManga(state.manga, state.source) }
+        appScope.launch {
+            if (state.manga.source == MERGED_SOURCE_ID) {
+                // The merged entry's own title/source match no download folder on disk; delete
+                // each real linked source's download folder instead.
+                mangaMergeRepository.getMangaIdsByMergeId(state.manga.id).forEach { childMangaId ->
+                    val childManga = getManga.await(childMangaId) ?: return@forEach
+                    downloadManager.deleteManga(childManga, sourceManager.getOrStub(childManga.source))
+                }
+            } else {
+                downloadManager.deleteManga(state.manga, state.source)
+            }
+        }
     }
 
     /**

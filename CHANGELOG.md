@@ -64,6 +64,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 - Fix downloaded chapters not being recognized, and the download/delete chapter actions not working correctly, on a manga linked through "Merge with another source"
+- Fix the same downloaded-chapter mismatch for a manga linked through "Merge with another source" in the Library screen: the downloaded-chapters count on its cover, and the "Download next/unread/bookmarked chapters" actions, now check and download against each linked source instead of the merged entry itself
 - Fix extension settings showing duplicate entries after the app is restored from the background ([@AntsyLich](https://github.com/AntsyLich))
 - Fix online pages sometimes never loading after jumping away and back while they downloaded ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))
 - Fix online chapters downloading from their first page instead of the page they open on ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))

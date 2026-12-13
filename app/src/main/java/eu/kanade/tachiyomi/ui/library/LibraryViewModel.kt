@@ -69,9 +69,12 @@ import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.applyFilter
+import tachiyomi.domain.manga.repository.MangaMergeRepository
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
@@ -101,6 +104,8 @@ class LibraryViewModel(
     private val downloadCache: DownloadCache,
     private val trackerManager: TrackerManager,
     private val autoMergeLibraryForLatestUpdates: AutoMergeLibraryForLatestUpdates,
+    private val getManga: GetManga,
+    private val mangaMergeRepository: MangaMergeRepository,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -454,7 +459,7 @@ class LibraryViewModel(
             val sources = libraryManga
                 .mapTo(mutableSetOf()) { it.manga.source }
                 .associateWith { sourceManager.getOrStub(it) }
-            val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
+            val downloadCounts = getDownloadCounts(libraryManga)
             libraryManga.map { manga ->
                 val source = sources.getValue(manga.manga.source)
                 val downloadCount = downloadCounts.getValue(manga.id)
@@ -546,10 +551,12 @@ class LibraryViewModel(
         appScope.launch {
             mangas.forEach { manga ->
                 val chapters = getNextChapters.await(manga.id)
-                    .filterNotQueuedOrDownloaded(manga)
+                    .filterNotQueuedOrDownloaded()
                     .let { if (amount != null) it.take(amount) else it }
 
-                downloadManager.downloadChapters(manga, chapters)
+                groupChaptersByRealManga(chapters).forEach { (realManga, realChapters) ->
+                    downloadManager.downloadChapters(realManga, realChapters)
+                }
             }
         }
     }
@@ -559,16 +566,56 @@ class LibraryViewModel(
         appScope.launch {
             mangas.forEach { manga ->
                 val chapters = getBookmarkedChaptersByMangaId.await(manga.id)
-                    .filterNotQueuedOrDownloaded(manga)
-                downloadManager.downloadChapters(manga, chapters)
+                    .filterNotQueuedOrDownloaded()
+                groupChaptersByRealManga(chapters).forEach { (realManga, realChapters) ->
+                    downloadManager.downloadChapters(realManga, realChapters)
+                }
             }
         }
     }
 
-    private fun List<Chapter>.filterNotQueuedOrDownloaded(manga: Manga): List<Chapter> {
+    private suspend fun List<Chapter>.filterNotQueuedOrDownloaded(): List<Chapter> {
         val queuedDownloads = downloadManager.getQueuedDownloadsByChapterId()
-        val downloadedChapterIds = downloadManager.getDownloadedChapterIds(this, manga)
+        val downloadedChapterIds = groupChaptersByRealManga(this)
+            .flatMapTo(mutableSetOf()) { (realManga, group) ->
+                downloadManager.getDownloadedChapterIds(group, realManga)
+            }
         return fastFilterNot { it.id in queuedDownloads || it.id in downloadedChapterIds }
+    }
+
+    /**
+     * Groups chapters by their real originating manga. A chapter's [Chapter.mangaId] always
+     * points at the manga that actually owns its download folder — for a merged entry's chapters
+     * that's each linked source's own manga, never the virtual merge entry itself (see
+     * [tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId]) — so grouping on it keeps
+     * download/downloaded-status lookups aligned with where files are actually written.
+     */
+    private suspend fun groupChaptersByRealManga(chapters: List<Chapter>): List<Pair<Manga, List<Chapter>>> {
+        return chapters.groupBy { it.mangaId }
+            .mapNotNull { (mangaId, group) -> getManga.await(mangaId)?.let { it to group } }
+    }
+
+    /**
+     * Returns the amount of downloaded chapters for each of the given library manga, keyed by
+     * the library manga's own id. A merged entry's own title/source match no download folder on
+     * disk, so its count is the sum of its real linked sources' counts instead.
+     */
+    private suspend fun getDownloadCounts(libraryManga: List<LibraryManga>): Map<Long, Int> {
+        val realMangaIdsByLibraryMangaId = libraryManga.associate { libMangaItem ->
+            val manga = libMangaItem.manga
+            val realIds = if (manga.source == MERGED_SOURCE_ID) {
+                mangaMergeRepository.getMangaIdsByMergeId(manga.id)
+            } else {
+                listOf(manga.id)
+            }
+            manga.id to realIds
+        }
+        val realManga = realMangaIdsByLibraryMangaId.values.flatten().distinct()
+            .mapNotNull { getManga.await(it) }
+        val realCounts = downloadManager.getDownloadCounts(realManga)
+        return realMangaIdsByLibraryMangaId.mapValues { (_, realIds) ->
+            realIds.sumOf { realCounts[it] ?: 0 }
+        }
     }
 
     /**
