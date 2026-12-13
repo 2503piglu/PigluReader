@@ -1,17 +1,85 @@
 <!--
-    PigluReader mark: a "P" monogram whose bowl is an open-book ring with a
-    folded page corner, for Piglu's manga/manhwa reader.
+    PigluReader mark: a bespectacled, bearded pig mascot (Piglu) reading an
+    open book, replacing the earlier "P" monogram per feedback that it felt
+    too abstract/corporate. Modelled after a reference image the user
+    provided of a similar pig-with-glasses-and-book mascot.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="432"
     android:viewportHeight="432">
+  <!-- ears -->
   <path
-      android:fillColor="#FDE9C8"
-      android:pathData="M155,120 A18,18 0 0 1 173,138 V294 A18,18 0 0 1 155,312 A18,18 0 0 1 137,294 V138 A18,18 0 0 1 155,120 Z"/>
+      android:fillColor="#FFC2A8"
+      android:pathData="M128,146 A30,44 0 1,0 188,146 A30,44 0 1,0 128,146 Z"/>
   <path
-      android:fillColor="#FDE9C8"
-      android:fillType="evenOdd"
-      android:pathData="M177,120 H255 A40,40 0 0 1 295,160 V194 A40,40 0 0 1 255,234 H177 A40,40 0 0 1 137,194 V160 A40,40 0 0 1 177,120 Z M193,150 H239 A20,20 0 0 1 259,170 V184 A20,20 0 0 1 239,204 H193 A20,20 0 0 1 173,184 V170 A20,20 0 0 1 193,150 Z M225,120 L255,120 L255,150 Z"/>
+      android:fillColor="#FFC2A8"
+      android:pathData="M244,146 A30,44 0 1,0 304,146 A30,44 0 1,0 244,146 Z"/>
+  <!-- beard -->
+  <path
+      android:fillColor="#8B5A34"
+      android:pathData="M146,258 A70,40 0 1,0 286,258 A70,40 0 1,0 146,258 Z"/>
+  <!-- head -->
+  <path
+      android:fillColor="#FFD7C2"
+      android:pathData="M124,200 A92,86 0 1,0 308,200 A92,86 0 1,0 124,200 Z"/>
+  <!-- snout -->
+  <path
+      android:fillColor="#F4A089"
+      android:pathData="M170,232 A46,34 0 1,0 262,232 A46,34 0 1,0 170,232 Z"/>
+  <path
+      android:fillColor="#6B3A2E"
+      android:pathData="M194,232 A6,9 0 1,0 206,232 A6,9 0 1,0 194,232 Z"/>
+  <path
+      android:fillColor="#6B3A2E"
+      android:pathData="M226,232 A6,9 0 1,0 238,232 A6,9 0 1,0 226,232 Z"/>
+  <!-- glasses -->
+  <path
+      android:fillColor="#4A3222"
+      android:pathData="M210,186 H222 A4,4 0 0 1 226,190 V190 A4,4 0 0 1 222,194 H210 A4,4 0 0 1 206,190 V190 A4,4 0 0 1 210,186 Z"/>
+  <path
+      android:fillColor="#4A3222"
+      android:pathData="M144,190 A36,36 0 1,0 216,190 A36,36 0 1,0 144,190 Z"/>
+  <path
+      android:fillColor="#4A3222"
+      android:pathData="M216,190 A36,36 0 1,0 288,190 A36,36 0 1,0 216,190 Z"/>
+  <path
+      android:fillColor="#EAF6F5"
+      android:pathData="M152,190 A28,28 0 1,0 208,190 A28,28 0 1,0 152,190 Z"/>
+  <path
+      android:fillColor="#EAF6F5"
+      android:pathData="M224,190 A28,28 0 1,0 280,190 A28,28 0 1,0 224,190 Z"/>
+  <path
+      android:fillColor="#2B1F17"
+      android:pathData="M171,192 A9,9 0 1,0 189,192 A9,9 0 1,0 171,192 Z"/>
+  <path
+      android:fillColor="#2B1F17"
+      android:pathData="M243,192 A9,9 0 1,0 261,192 A9,9 0 1,0 243,192 Z"/>
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M174,189 A3,3 0 1,0 180,189 A3,3 0 1,0 174,189 Z"/>
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M246,189 A3,3 0 1,0 252,189 A3,3 0 1,0 246,189 Z"/>
+  <!-- open book -->
+  <path
+      android:fillColor="#FFF8EC"
+      android:pathData="M216,282 L150,272 L150,322 L216,308 Z"/>
+  <path
+      android:fillColor="#FFF8EC"
+      android:pathData="M216,282 L282,272 L282,322 L216,308 Z"/>
+  <path
+      android:fillColor="#14B8A6"
+      android:pathData="M162,282 H180 A2,2 0 0 1 182,284 V296 A2,2 0 0 1 180,298 H162 A2,2 0 0 1 160,296 V284 A2,2 0 0 1 162,282 Z"/>
+  <path
+      android:fillColor="#14B8A6"
+      android:pathData="M252,282 H270 A2,2 0 0 1 272,284 V296 A2,2 0 0 1 270,298 H252 A2,2 0 0 1 250,296 V284 A2,2 0 0 1 252,282 Z"/>
+  <!-- trotters holding the book -->
+  <path
+      android:fillColor="#F4A089"
+      android:pathData="M134,310 A16,14 0 1,0 166,310 A16,14 0 1,0 134,310 Z"/>
+  <path
+      android:fillColor="#F4A089"
+      android:pathData="M266,310 A16,14 0 1,0 298,310 A16,14 0 1,0 266,310 Z"/>
 </vector>

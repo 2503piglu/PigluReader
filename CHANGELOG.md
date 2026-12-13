@@ -18,7 +18,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Add an "Install all extensions" action in the Extensions screen's overflow menu, to install every bundled-repo extension in one tap instead of one at a time
 - Add an "Auto-merge for latest updates" action in the Library screen's overflow menu: searches every favorited manga across your enabled sources and links in any clear match, instead of using "Merge with another source" one manga at a time
 - Show "In use" / "Not in use" on each installed extension in the Extensions screen, based on whether it currently backs anything in your library
-- New app icon and in-app logo: a "P" mark with an open-book ring and a folded page corner, replacing Mihon's logo
+- New app icon and in-app logo: a bespectacled, bearded pig mascot reading an open book, on a teal background, replacing Mihon's logo
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
   - Match background and transition page colors to the old reader ([@AntsyLich](https://github.com/AntsyLich)) ([#3765](https://github.com/mihonapp/mihon/pull/3765))
   - Support the Fit width, Fit height and Original size scale types and the zoom start position ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3801](https://github.com/mihonapp/mihon/pull/3801))
