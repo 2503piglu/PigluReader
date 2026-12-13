@@ -85,8 +85,8 @@ class ExtensionsViewModel(
             .map { searchQueryPredicate(it ?: "") },
         currentDownloads,
         getExtensions.subscribe(),
-    ) { predicate, downloads, (_updates, _loaded, _available, _notLoaded) ->
-        val inUseSourceIds = getInUseSourceIds.await()
+        getInUseSourceIds.subscribe(),
+    ) { predicate, downloads, (_updates, _loaded, _available, _notLoaded), inUseSourceIds ->
         buildMap {
             val updates = _updates.filter(predicate).map(extensionMapper(downloads))
             if (updates.isNotEmpty()) {

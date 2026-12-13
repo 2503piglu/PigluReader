@@ -1,6 +1,9 @@
 package mihon.domain.manga.interactor
 
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.repository.MangaMergeRepository
@@ -18,8 +21,12 @@ class GetInUseSourceIds(
     private val mangaMergeRepository: MangaMergeRepository,
 ) {
 
-    suspend fun await(): Set<Long> {
-        return getLibraryManga.await()
+    fun subscribe(): Flow<Set<Long>> {
+        return getLibraryManga.subscribe().map { sourceIdsOf(it) }
+    }
+
+    private suspend fun sourceIdsOf(libraryManga: List<LibraryManga>): Set<Long> {
+        return libraryManga
             .map { it.manga }
             .flatMapTo(mutableSetOf()) { manga ->
                 if (manga.source == MERGED_SOURCE_ID) {
