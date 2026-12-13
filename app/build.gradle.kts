@@ -119,7 +119,8 @@ android {
     }
 
     sourceSets {
-        getByName("nightly").res.directories.add("src/debug/res")
+        // Nightly is the only build type actually shipped to the user, so it should
+        // always carry the real app icon from src/main/res, not debug's placeholder.
         getByName("benchmark").res.directories.add("src/debug/res")
     }
 
