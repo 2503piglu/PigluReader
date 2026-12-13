@@ -63,6 +63,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Fixed
+- Fix installing or updating many extensions at once stopping partway, after about three minutes, and marking the rest as failed
 - Fix downloaded chapters not being recognized, and the download/delete chapter actions not working correctly, on a manga linked through "Merge with another source"
 - Fix the same downloaded-chapter mismatch for a manga linked through "Merge with another source" in the Library screen: the downloaded-chapters count on its cover, and the "Download next/unread/bookmarked chapters" actions, now check and download against each linked source instead of the merged entry itself
 - Fix extension settings showing duplicate entries after the app is restored from the background ([@AntsyLich](https://github.com/AntsyLich))
