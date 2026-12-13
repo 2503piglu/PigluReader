@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
@@ -37,6 +38,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import mihon.domain.manga.interactor.GetInUseSourceIds
 import tachiyomi.i18n.MR
 import kotlin.time.Duration
@@ -192,15 +195,33 @@ class ExtensionsViewModel(
     /**
      * PigluReader customization: installs every bundled-repo extension in one go, so merging a
      * title into other sources doesn't first require installing them one at a time.
+     *
+     * They're installed privately, as the system would otherwise ask to confirm every one of them,
+     * and a few at a time, as there can be well over a thousand.
      */
     fun installAllAvailableExtensions() {
         viewModelScope.launch(Dispatchers.IO) {
+            val installSlots = Semaphore(INSTALL_ALL_PARALLELISM)
             state.value.items.values.flatten()
                 .map { it.extension }
                 .filterIsInstance<Extension.Available>()
                 .filter { it.libVersion in ExtensionLoader.SUPPORTED_LIB_VERSIONS }
-                .forEach(::installExtension)
+                // Listed once per source, but an extension with several sources is still one apk
+                .distinctBy { it.apkUrl }
+                .forEach { extension ->
+                    launch {
+                        installSlots.withPermit { installPrivatelyAndAwait(extension) }
+                    }
+                }
         }
+    }
+
+    private suspend fun installPrivatelyAndAwait(extension: Extension.Available) {
+        val finalStep = extensionManager.installExtension(extension, installPrivately = true)
+            .onEach { installStep -> addDownloadState(extension, installStep) }
+            .first { it.isCompleted() }
+        // Like a single install, a failure stays shown so it can be retried
+        if (finalStep != InstallStep.Error) removeDownloadState(extension)
     }
 
     fun updateExtension(extension: Extension.Installed) {
@@ -291,3 +312,5 @@ object ExtensionUiModel {
             }
     }
 }
+
+private const val INSTALL_ALL_PARALLELISM = 3

@@ -57,11 +57,12 @@ class ExtensionInstaller(
      * step in the installation process.
      *
      * @param extension The listing to install, whose apk must be signed with its store's key.
-     * @param isUpdateForPrivatelyInstalled If this is an update for a privately installed extension
+     * @param installPrivately Whether to install it into the app's own storage rather than through the system,
+     *   which needs no confirmation from the user
      */
     fun downloadAndInstall(
         extension: Extension.Available,
-        isUpdateForPrivatelyInstalled: Boolean = false,
+        installPrivately: Boolean = false,
     ): Flow<InstallStep> {
         val downloadId = extension.pkgName.hashCode().toLong()
         cancelInstall(extension.pkgName)
@@ -98,7 +99,7 @@ class ExtensionInstaller(
 
                 ensureActive()
                 step.value = InstallStep.Installing
-                installApk(downloadId, tmpFile, packageInfo, isUpdateForPrivatelyInstalled)
+                installApk(downloadId, tmpFile, packageInfo, installPrivately)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.INFO, e)
@@ -106,6 +107,10 @@ class ExtensionInstaller(
             }
         }
 
+        job.invokeOnCompletion { cause ->
+            // A cancelled download would otherwise leave whoever waits on this install waiting forever
+            if (cause is CancellationException && !step.value.isCompleted()) step.value = InstallStep.Idle
+        }
         activeJobs[extension.pkgName] = job
 
         return step.asStateFlow()
@@ -121,15 +126,15 @@ class ExtensionInstaller(
      *
      * @param tempFile The file of the extension to install. Delete after use.
      * @param packageInfo The package info already read from [tempFile].
-     * @param isUpdateForPrivatelyInstalled If this install is an update for a privately installed extension
+     * @param installPrivately Whether to install it into the app's own storage rather than through the system
      */
     private fun installApk(
         downloadId: Long,
         tempFile: File,
         packageInfo: PackageInfo,
-        isUpdateForPrivatelyInstalled: Boolean = false,
+        installPrivately: Boolean = false,
     ) {
-        if (isUpdateForPrivatelyInstalled) {
+        if (installPrivately) {
             installApkPrivately(downloadId, tempFile, packageInfo)
             return
         }

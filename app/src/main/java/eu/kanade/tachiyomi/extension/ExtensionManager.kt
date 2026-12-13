@@ -268,9 +268,10 @@ class ExtensionManager(
      * unsubscribed before its completion.
      *
      * @param extension The extension to be installed.
+     * @param installPrivately Whether to install it into the app's own storage, with no system prompt.
      */
-    fun installExtension(extension: Extension.Available): Flow<InstallStep> {
-        return installer.downloadAndInstall(extension)
+    fun installExtension(extension: Extension.Available, installPrivately: Boolean = false): Flow<InstallStep> {
+        return installer.downloadAndInstall(extension, installPrivately)
     }
 
     /**
@@ -282,8 +283,7 @@ class ExtensionManager(
      */
     fun updateExtension(extension: Extension.Installed): Flow<InstallStep> {
         val update = extension.findUpdate(availableExtensionListFlow.value) ?: return emptyFlow()
-        val isUpdateForPrivatelyInstalled = !extension.isShared
-        return installer.downloadAndInstall(update, isUpdateForPrivatelyInstalled)
+        return installer.downloadAndInstall(update, installPrivately = !extension.isShared)
     }
 
     fun cancelInstallUpdateExtension(extension: Extension) {
