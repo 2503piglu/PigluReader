@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,7 +48,6 @@ import kotlinx.coroutines.withContext
 import mihon.core.common.utils.mutate
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.library.model.search.QueryNode
-import mihon.domain.manga.interactor.AutoMergeLibraryForLatestUpdates
 import mihon.feature.library.matches
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
@@ -103,40 +101,11 @@ class LibraryViewModel(
     private val downloadManager: DownloadManager,
     private val downloadCache: DownloadCache,
     private val trackerManager: TrackerManager,
-    private val autoMergeLibraryForLatestUpdates: AutoMergeLibraryForLatestUpdates,
     private val getManga: GetManga,
     private val mangaMergeRepository: MangaMergeRepository,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
-
-    private val _autoMergeMessage = MutableStateFlow<String?>(null)
-    val autoMergeMessage: StateFlow<String?> = _autoMergeMessage.asStateFlow()
-
-    /**
-     * PigluReader customization: kicks off [AutoMergeLibraryForLatestUpdates] in [appScope] so it
-     * keeps running even if the library screen is closed, then posts a one-line result through
-     * [autoMergeMessage].
-     */
-    fun autoMergeLibraryForLatestUpdates(
-        startedMessage: String,
-        resultMessage: (sourcesAdded: Int, mangaLinked: Int) -> String,
-        noMatchesMessage: String,
-    ) {
-        _autoMergeMessage.value = startedMessage
-        appScope.launch {
-            val result = autoMergeLibraryForLatestUpdates.await()
-            _autoMergeMessage.value = if (result.sourcesAdded > 0) {
-                resultMessage(result.sourcesAdded, result.mangaLinked)
-            } else {
-                noMatchesMessage
-            }
-        }
-    }
-
-    fun clearAutoMergeMessage() {
-        _autoMergeMessage.value = null
-    }
 
     private val searchQuery = MutableStateFlow<String?>(null)
 

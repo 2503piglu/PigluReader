@@ -27,6 +27,7 @@ import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
+import eu.kanade.tachiyomi.data.library.AutoMergeWorker
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.home.ShowBottomNavEvent
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
@@ -66,13 +67,6 @@ fun LibraryTab() {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-
-    val autoMergeMessage by viewModel.autoMergeMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(autoMergeMessage) {
-        val message = autoMergeMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        viewModel.clearAutoMergeMessage()
-    }
 
     val onClickRefresh: suspend (Category?) -> Boolean = { category ->
         val started = LibraryUpdateWorker.startNow(context.workManager, category)
@@ -117,17 +111,15 @@ fun LibraryTab() {
                     }
                 },
                 onClickAutoMergeLibrary = {
-                    viewModel.autoMergeLibraryForLatestUpdates(
-                        startedMessage = context.stringResource(MR.strings.auto_merge_library_started),
-                        resultMessage = { sourcesAdded, mangaLinked ->
-                            context.stringResource(
-                                MR.strings.auto_merge_library_result,
-                                sourcesAdded,
-                                mangaLinked,
-                            )
-                        },
-                        noMatchesMessage = context.stringResource(MR.strings.auto_merge_library_no_matches),
-                    )
+                    scope.launch {
+                        val started = AutoMergeWorker.startNow(context.workManager)
+                        val message = if (started) {
+                            MR.strings.auto_merge_library_started
+                        } else {
+                            MR.strings.auto_merge_library_already_running
+                        }
+                        snackbarHostState.showSnackbar(context.stringResource(message))
+                    }
                 },
                 searchQuery = state.searchQuery,
                 onSearchQueryChange = viewModel::search,

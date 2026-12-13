@@ -90,9 +90,11 @@
     <string name="action_update_category">Update category</string>
     <string name="action_open_random_manga">Open random entry</string>
     <string name="action_auto_merge_library">Auto-merge for latest updates</string>
-    <string name="auto_merge_library_started">Searching every manga in your library for faster sources… this can take a while</string>
+    <string name="auto_merge_library_started">Searching every manga in your library for faster sources… this can take a while, and the notification shows how far it got</string>
     <string name="auto_merge_library_result">Linked %1$d source(s) across %2$d manga</string>
     <string name="auto_merge_library_no_matches">Didn\'t find any new matching sources</string>
+    <string name="auto_merge_library_progress">Searching manga %1$d of %2$d</string>
+    <string name="auto_merge_library_already_running">Auto-merge is already running</string>
     <string name="action_add_category">Add category</string>
     <string name="action_edit_categories">Edit categories</string>
     <string name="action_rename_category">Rename category</string>
