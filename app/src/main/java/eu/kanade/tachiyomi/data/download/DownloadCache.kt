@@ -135,6 +135,13 @@ class DownloadCache(
             .launchIn(scope)
     }
 
+    /** Waits until the downloads folder has been scanned, so a lookup soon after launch doesn't miss downloads. */
+    suspend fun awaitScanned() {
+        initJob.join()
+        renewCache()
+        renewalJob?.join()
+    }
+
     /**
      * Returns the ids of the downloaded chapters among the given chapters of one manga.
      *
