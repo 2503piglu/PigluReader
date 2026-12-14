@@ -18,12 +18,21 @@ class GetMangaWithChapters(
     private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
 ) {
 
-    suspend fun subscribe(id: Long, applyScanlatorFilter: Boolean = false): Flow<Pair<Manga, List<Chapter>>> {
+    /**
+     * @param keepMergedCopies for a merged manga, returns every linked source's copy of each chapter
+     * so the caller can choose between them with [GetMergedChaptersByMangaId.dedupe].
+     */
+    suspend fun subscribe(
+        id: Long,
+        applyScanlatorFilter: Boolean = false,
+        keepMergedCopies: Boolean = false,
+    ): Flow<Pair<Manga, List<Chapter>>> {
         return mangaRepository.getMangaByIdAsFlow(id).flatMapLatest { manga ->
-            val chapters = if (manga.source == MERGED_SOURCE_ID) {
-                getMergedChaptersByMangaId.subscribe(manga.id)
-            } else {
-                chapterRepository.getChapterByMangaIdAsFlow(id, applyScanlatorFilter)
+            val chapters = when {
+                manga.source != MERGED_SOURCE_ID ->
+                    chapterRepository.getChapterByMangaIdAsFlow(id, applyScanlatorFilter)
+                keepMergedCopies -> getMergedChaptersByMangaId.subscribeAllCopies(manga.id)
+                else -> getMergedChaptersByMangaId.subscribe(manga.id)
             }
             chapters.map { manga to it }
         }

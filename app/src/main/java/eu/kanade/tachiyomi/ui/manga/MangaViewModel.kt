@@ -88,6 +88,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -129,6 +130,7 @@ class MangaViewModel(
     private val downloadManager: DownloadManager,
     private val downloadCache: DownloadCache,
     private val getMangaAndChapters: GetMangaWithChapters,
+    private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
     private val getManga: GetManga,
     private val getDuplicateLibraryManga: GetDuplicateLibraryManga,
     private val getAvailableScanlators: GetAvailableScanlators,
@@ -224,7 +226,7 @@ class MangaViewModel(
         flow {
             // So an entry outside the library isn't shown with its old chapter settings first
             defaultChapterFlagsJob.join()
-            emitAll(getMangaAndChapters.subscribe(mangaId, applyScanlatorFilter = true))
+            emitAll(getMangaAndChapters.subscribe(mangaId, applyScanlatorFilter = true, keepMergedCopies = true))
         }
             .distinctUntilChanged(),
         downloadCache.changes.pausedWhileUnsubscribed(),
@@ -623,7 +625,13 @@ class MangaViewModel(
             manga.source == MERGED_SOURCE_ID -> getMergedDownloadedChapterIds(this)
             else -> downloadManager.getDownloadedChapterIds(this, manga)
         }
-        return map { chapter ->
+        val chapters = if (manga.source == MERGED_SOURCE_ID) {
+            val copiesToShow = downloadedChapterIds + queuedDownloads.keys
+            getMergedChaptersByMangaId.dedupe(this, preferredIds = copiesToShow)
+        } else {
+            this
+        }
+        return chapters.map { chapter ->
             val activeDownload = queuedDownloads[chapter.id]
             val downloaded = isLocal || chapter.id in downloadedChapterIds
             val downloadState = when {
