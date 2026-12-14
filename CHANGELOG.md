@@ -67,6 +67,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Fix "Install all extensions" failing: it now installs extensions a few at a time, each one only once, and without asking you to confirm every single install. Extensions installed this way live inside PigluReader rather than as separate apps on your phone
 - Fix installing or updating many extensions at once stopping partway, after about three minutes, and marking the rest as failed
 - Fix chapters you already downloaded showing as not downloaded on a merged manga, when another linked source also has those chapters
+- Fix a merged manga's chapters showing out of order, with false "Missing chapters" gaps between them
 - Fix downloaded chapters not being recognized, and the download/delete chapter actions not working correctly, on a manga linked through "Merge with another source"
 - Fix the same downloaded-chapter mismatch for a manga linked through "Merge with another source" in the Library screen: the downloaded-chapters count on its cover, and the "Download next/unread/bookmarked chapters" actions, now check and download against each linked source instead of the merged entry itself
 - Fix extension settings showing duplicate entries after the app is restored from the background ([@AntsyLich](https://github.com/AntsyLich))

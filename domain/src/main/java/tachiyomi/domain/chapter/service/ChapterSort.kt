@@ -3,6 +3,7 @@ package tachiyomi.domain.chapter.service
 import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 
 fun getChapterSort(
     manga: Manga,
@@ -11,7 +12,14 @@ fun getChapterSort(
     Chapter,
     Chapter,
 ) -> Int {
-    return when (manga.sorting) {
+    // A merged manga's chapters come from several sources, each numbering its own source order, so
+    // that order says nothing across them and the chapter number stands in for it
+    val sorting = if (manga.source == MERGED_SOURCE_ID && manga.sorting == Manga.CHAPTER_SORTING_SOURCE) {
+        Manga.CHAPTER_SORTING_NUMBER
+    } else {
+        manga.sorting
+    }
+    return when (sorting) {
         Manga.CHAPTER_SORTING_SOURCE -> when (sortDescending) {
             true -> { c1, c2 -> c1.sourceOrder.compareTo(c2.sourceOrder) }
             false -> { c1, c2 -> c2.sourceOrder.compareTo(c1.sourceOrder) }
@@ -28,6 +36,6 @@ fun getChapterSort(
             true -> { c1, c2 -> c2.name.compareToWithCollator(c1.name) }
             false -> { c1, c2 -> c1.name.compareToWithCollator(c2.name) }
         }
-        else -> throw NotImplementedError("Invalid chapter sorting method: ${manga.sorting}")
+        else -> throw NotImplementedError("Invalid chapter sorting method: $sorting")
     }
 }
