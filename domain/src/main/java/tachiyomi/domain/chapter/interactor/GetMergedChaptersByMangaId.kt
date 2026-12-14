@@ -36,7 +36,8 @@ class GetMergedChaptersByMangaId(
 
     /**
      * Keeps one copy per chapter number: a copy in [preferredIds] if there is one, so a chapter
-     * already downloaded from one source isn't hidden behind another source's copy, otherwise the
+     * already downloaded from one source isn't hidden behind another source's copy, then a copy
+     * already read, so a chapter read on one source doesn't show as unread from another, then the
      * one uploaded first.
      */
     fun dedupe(chapters: List<Chapter>, preferredIds: Set<Long> = emptySet()): List<Chapter> {
@@ -46,7 +47,8 @@ class GetMergedChaptersByMangaId(
     }
 
     private fun List<Chapter>.pick(preferredIds: Set<Long>): Chapter {
-        val candidates = filter { it.id in preferredIds }.ifEmpty { this }
-        return candidates.minByOrNull { it.dateUpload ?: Instant.DISTANT_FUTURE } ?: first()
+        val preferred = filter { it.id in preferredIds }.ifEmpty { this }
+        val readFirst = preferred.filter { it.read }.ifEmpty { preferred }
+        return readFirst.minByOrNull { it.dateUpload ?: Instant.DISTANT_FUTURE } ?: first()
     }
 }
