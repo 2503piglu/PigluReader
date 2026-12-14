@@ -95,6 +95,14 @@
     <string name="auto_merge_library_no_matches">Didn\'t find any new matching sources</string>
     <string name="auto_merge_library_progress">Searching manga %1$d of %2$d</string>
     <string name="auto_merge_library_already_running">Auto-merge is already running</string>
+    <string name="pref_repair_read_progress">Repair read progress</string>
+    <string name="pref_repair_read_progress_summary">Marks chapters read or unread again from your downloads and reading history. Shows the changes first</string>
+    <string name="repair_read_progress_checking">Checking your library…</string>
+    <string name="repair_read_progress_nothing">Nothing to change</string>
+    <string name="repair_read_progress_intro">%1$d manga will change. Downloaded chapters become unread and chapters before them read. Without downloads, chapters before the one you read last become read.</string>
+    <string name="repair_read_progress_from_downloads">From downloads: %1$d to mark read, %2$d to mark unread</string>
+    <string name="repair_read_progress_from_last_read">From the chapter you read last: %1$d to mark read</string>
+    <string name="repair_read_progress_done">Updated read progress for %1$d manga</string>
     <string name="action_add_category">Add category</string>
     <string name="action_edit_categories">Edit categories</string>
     <string name="action_rename_category">Rename category</string>

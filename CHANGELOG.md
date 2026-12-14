@@ -12,6 +12,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Added
+- Add "Repair read progress" in Settings > Advanced, which marks chapters read or unread again from your downloads and reading history, and lists every change before applying it
 - Bundle the Keiyoushi extension repository by default, so sources are available right after install without adding a repo manually
 - Add a "Merge with another source" action on the manga screen, linking a followed title to the same title on another source. New chapters are checked across every linked source and whichever one posts a chapter first is what you read, instead of being stuck on one source's own schedule
 - Check for updates straight from the PigluReader GitHub repository, and build and publish a new release automatically on every push to `main`, so new versions no longer need to be installed by hand

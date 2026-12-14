@@ -5,10 +5,16 @@ import android.content.Intent
 import android.provider.Settings
 import android.webkit.WebStorage
 import android.webkit.WebView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +24,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.chapter.interactor.RepairReadProgress
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.network.PREF_DOH_360
@@ -293,10 +301,20 @@ data object SettingsAdvancedScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
+        var showRepairReadProgress by rememberSaveable { mutableStateOf(false) }
+
+        if (showRepairReadProgress) {
+            RepairReadProgressDialog(onDismissRequest = { showRepairReadProgress = false })
+        }
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_library),
             preferenceItems = listOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_repair_read_progress),
+                    subtitle = stringResource(MR.strings.pref_repair_read_progress_summary),
+                    onClick = { showRepairReadProgress = true },
+                ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_reset_viewer_flags),
                     subtitle = stringResource(MR.strings.pref_reset_viewer_flags_summary),
@@ -329,6 +347,86 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 ),
             ),
         )
+    }
+
+    @Composable
+    private fun RepairReadProgressDialog(onDismissRequest: () -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val repairReadProgress = remember { context.appGraph.repairReadProgress }
+        var plannedChanges by remember { mutableStateOf<List<RepairReadProgress.Change>?>(null) }
+        var applying by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            plannedChanges = withContext(Dispatchers.IO) { repairReadProgress.plan() }
+        }
+
+        val changes = plannedChanges
+        val doneMessage = stringResource(MR.strings.repair_read_progress_done, changes?.size ?: 0)
+        AlertDialog(
+            onDismissRequest = { if (!applying) onDismissRequest() },
+            title = { Text(text = stringResource(MR.strings.pref_repair_read_progress)) },
+            text = {
+                when {
+                    changes == null -> Text(text = stringResource(MR.strings.repair_read_progress_checking))
+                    changes.isEmpty() -> Text(text = stringResource(MR.strings.repair_read_progress_nothing))
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Text(text = stringResource(MR.strings.repair_read_progress_intro, changes.size))
+                        }
+                        items(changes, key = { it.manga.id }) { change ->
+                            RepairReadProgressRow(change)
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRequest, enabled = !applying) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !changes.isNullOrEmpty() && !applying,
+                    onClick = {
+                        applying = true
+                        scope.launch {
+                            withContext(Dispatchers.IO) { repairReadProgress.apply(changes.orEmpty()) }
+                            context.toast(doneMessage)
+                            onDismissRequest()
+                        }
+                    },
+                ) {
+                    Text(text = stringResource(MR.strings.action_apply))
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun RepairReadProgressRow(change: RepairReadProgress.Change) {
+        // A merged entry has a copy of each chapter per source, so chapters are counted by number
+        val toMarkRead = change.chaptersToMarkRead.distinctBy { it.chapterNumber }.size
+        val toMarkUnread = change.chaptersToMarkUnread.distinctBy { it.chapterNumber }.size
+        val details = when (change.basis) {
+            RepairReadProgress.Basis.DOWNLOADS -> stringResource(
+                MR.strings.repair_read_progress_from_downloads,
+                toMarkRead,
+                toMarkUnread,
+            )
+            RepairReadProgress.Basis.LAST_READ -> stringResource(
+                MR.strings.repair_read_progress_from_last_read,
+                toMarkRead,
+            )
+        }
+        Column {
+            Text(text = change.manga.title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     @Composable
