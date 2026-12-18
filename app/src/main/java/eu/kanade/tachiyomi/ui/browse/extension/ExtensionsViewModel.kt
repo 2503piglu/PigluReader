@@ -26,16 +26,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -176,13 +173,25 @@ class ExtensionsViewModel(
         searchQuery.update { query }
     }
 
+    /**
+     * Updates a few extensions at a time, as after installing all of them there can be hundreds of updates and
+     * starting every download at once makes them time out and fail.
+     */
     fun updateAllExtensions() {
         viewModelScope.launch(Dispatchers.IO) {
+            val updateSlots = Semaphore(INSTALL_ALL_PARALLELISM)
             state.value.items.values.flatten()
                 .map { it.extension }
                 .filterIsInstance<Extension.Installed>()
                 .filter { it.hasUpdate }
-                .forEach(::updateExtension)
+                .distinctBy { it.pkgName }
+                .forEach { extension ->
+                    launch {
+                        updateSlots.withPermit {
+                            extensionManager.updateExtension(extension).collectToInstallUpdate(extension)
+                        }
+                    }
+                }
         }
     }
 
@@ -210,18 +219,13 @@ class ExtensionsViewModel(
                 .distinctBy { it.apkUrl }
                 .forEach { extension ->
                     launch {
-                        installSlots.withPermit { installPrivatelyAndAwait(extension) }
+                        installSlots.withPermit {
+                            extensionManager.installExtension(extension, installPrivately = true)
+                                .collectToInstallUpdate(extension)
+                        }
                     }
                 }
         }
-    }
-
-    private suspend fun installPrivatelyAndAwait(extension: Extension.Available) {
-        val finalStep = extensionManager.installExtension(extension, installPrivately = true)
-            .onEach { installStep -> addDownloadState(extension, installStep) }
-            .first { it.isCompleted() }
-        // Like a single install, a failure stays shown so it can be retried
-        if (finalStep != InstallStep.Error) removeDownloadState(extension)
     }
 
     fun updateExtension(extension: Extension.Installed) {
@@ -243,12 +247,17 @@ class ExtensionsViewModel(
         currentDownloads.update { it - extension.pkgName }
     }
 
-    private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) =
-        this
+    /**
+     * Shows the install's progress until it ends. The installer's flow never completes on its own, so this
+     * stops at the end itself, which also frees the slot of an install that failed.
+     */
+    private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) {
+        val finalStep = this
             .onEach { installStep -> addDownloadState(extension, installStep) }
-            .takeWhile { installStep -> installStep != InstallStep.Installed }
-            .onCompletion { removeDownloadState(extension) }
-            .collect()
+            .firstOrNull { it.isCompleted() }
+        // A failure stays shown so it can be retried
+        if (finalStep != InstallStep.Error) removeDownloadState(extension)
+    }
 
     fun uninstallExtension(extension: Extension.Installed) {
         extensionManager.uninstallExtension(extension)
