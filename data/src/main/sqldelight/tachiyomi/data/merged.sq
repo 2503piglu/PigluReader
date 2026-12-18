@@ -38,5 +38,34 @@ DELETE FROM merged_manga_ref WHERE id = :id;
 deleteByMergeId:
 DELETE FROM merged_manga_ref WHERE merge_id = :mergeId;
 
+-- A merged entry owns no chapters, so libraryView counts none for it. These are its linked manga's chapters,
+-- one per chapter number like the merged chapter list, read or bookmarked if any copy is.
+libraryCounts:
+SELECT
+    G.merge_id,
+    CAST(count(*) AS INTEGER) AS totalCount,
+    CAST(coalesce(sum(G.isRead), 0) AS INTEGER) AS readCount,
+    CAST(coalesce(sum(G.isBookmarked), 0) AS INTEGER) AS bookmarkCount,
+    CAST(max(G.latestUpload) AS INTEGER) AS latestUpload,
+    CAST(max(G.fetchedAt) AS INTEGER) AS chapterFetchedAt,
+    (
+        SELECT CAST(max(history.read_at) AS INTEGER)
+        FROM history
+        JOIN merged_manga_ref ON merged_manga_ref.manga_id = history.manga_id
+        WHERE merged_manga_ref.merge_id = G.merge_id
+    ) AS lastRead
+FROM (
+    SELECT
+        merged_manga_ref.merge_id,
+        CAST(max(chapter.user_read) AS INTEGER) AS isRead,
+        CAST(max(chapter.user_bookmark) AS INTEGER) AS isBookmarked,
+        CAST(max(chapter.remote_date_upload) AS INTEGER) AS latestUpload,
+        CAST(max(chapter.state_date_fetch) AS INTEGER) AS fetchedAt
+    FROM merged_manga_ref
+    JOIN chapter ON chapter.manga_id = merged_manga_ref.manga_id
+    GROUP BY merged_manga_ref.merge_id, chapter.remote_chapter_number
+) AS G
+GROUP BY G.merge_id;
+
 selectLastInsertedRowId:
 SELECT last_insert_rowid();

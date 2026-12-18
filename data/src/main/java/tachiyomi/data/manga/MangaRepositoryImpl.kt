@@ -26,6 +26,7 @@ import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 @Inject
 @SingleIn(AppScope::class)
@@ -71,15 +72,37 @@ class MangaRepositoryImpl(
     }
 
     override suspend fun getLibraryManga(): List<LibraryManga> {
-        return database.libraryViewQueries
+        val libraryManga = database.libraryViewQueries
             .library(MangaMapper::mapLibraryManga)
             .awaitAsList()
+        return withMergedCounts(libraryManga)
     }
 
     override fun getLibraryMangaAsFlow(): Flow<List<LibraryManga>> {
+        // The view reads the chapter and history tables, so it emits again whenever a merged entry's counts change
         return database.libraryViewQueries
             .library(MangaMapper::mapLibraryManga)
             .subscribeToList()
+            .map { withMergedCounts(it) }
+    }
+
+    private suspend fun withMergedCounts(libraryManga: List<LibraryManga>): List<LibraryManga> {
+        val countsByMergeId = database.mergedQueries.libraryCounts()
+            .awaitAsList()
+            .associateBy { it.merge_id }
+        if (countsByMergeId.isEmpty()) return libraryManga
+
+        return libraryManga.map { item ->
+            val counts = countsByMergeId[item.id] ?: return@map item
+            item.copy(
+                totalChapters = counts.totalCount,
+                readCount = counts.readCount,
+                bookmarkCount = counts.bookmarkCount,
+                latestUpload = counts.latestUpload?.let { Instant.fromEpochMilliseconds(it) },
+                chapterFetchedAt = counts.chapterFetchedAt?.let { Instant.fromEpochMilliseconds(it) },
+                lastRead = counts.lastRead?.let { Instant.fromEpochMilliseconds(it) },
+            )
+        }
     }
 
     override fun getFavoritesBySourceId(sourceId: Long): Flow<List<Manga>> {
