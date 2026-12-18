@@ -65,6 +65,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Fixed
+- Fix some merged manga showing a blank cover in the library, when the cover's site only serves it to its own source
 - Fix merged manga showing no unread count in the library, and being left out by the unread filter and unread sort
 - Fix "Update all" in the Extensions screen failing when there are many updates: it now updates a few extensions at a time, and a failed update no longer holds up the rest
 - Fix "Auto-merge for latest updates" seeming to do nothing: it now keeps running in the background with a notification showing how far it got (with a Cancel button), stops waiting on sources that are down, picks up the newest chapters from the sources it links straight away, and tells you what it linked when it finishes

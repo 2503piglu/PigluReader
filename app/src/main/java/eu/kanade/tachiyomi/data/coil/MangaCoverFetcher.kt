@@ -28,8 +28,11 @@ import okio.buffer
 import okio.sink
 import okio.source
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.interactor.GetMergedReferencesById
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.service.SourceManager
 import java.io.File
 import java.io.IOException
@@ -301,7 +304,7 @@ class MangaCoverFetcher(
     class MangaFactory(
         private val callFactoryLazy: Lazy<Call.Factory>,
         private val coverCache: CoverCache,
-        private val sourceManager: SourceManager,
+        private val coverSources: CoverSources,
     ) : Fetcher.Factory<Manga> {
 
         override fun create(data: Manga, options: Options, imageLoader: ImageLoader): Fetcher {
@@ -312,7 +315,7 @@ class MangaCoverFetcher(
                 coverFileLazy = lazy { coverCache.getCoverFile(data.thumbnailUrl) },
                 customCoverFileLazy = lazy { coverCache.getCustomCoverFile(data.id) },
                 diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
-                getSource = { sourceManager.get(data.source) as? HttpSource },
+                getSource = { coverSources.get(sourceId = data.source, mangaId = data.id) },
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
             )
@@ -322,7 +325,7 @@ class MangaCoverFetcher(
     class MangaCoverFactory(
         private val callFactoryLazy: Lazy<Call.Factory>,
         private val coverCache: CoverCache,
-        private val sourceManager: SourceManager,
+        private val coverSources: CoverSources,
     ) : Fetcher.Factory<MangaCover> {
 
         override fun create(data: MangaCover, options: Options, imageLoader: ImageLoader): Fetcher {
@@ -333,10 +336,30 @@ class MangaCoverFetcher(
                 coverFileLazy = lazy { coverCache.getCoverFile(data.url) },
                 customCoverFileLazy = lazy { coverCache.getCustomCoverFile(data.mangaId) },
                 diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
-                getSource = { sourceManager.get(data.sourceId) as? HttpSource },
+                getSource = { coverSources.get(sourceId = data.sourceId, mangaId = data.mangaId) },
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
             )
+        }
+    }
+
+    /**
+     * A merged entry shows the cover of the manga it took its details from, which is on that manga's source
+     * and can need its headers or client to load, such as a Referer.
+     */
+    class CoverSources(
+        private val sourceManager: SourceManager,
+        private val getMergedReferencesById: GetMergedReferencesById,
+        private val getManga: GetManga,
+    ) {
+        suspend fun get(sourceId: Long, mangaId: Long): HttpSource? {
+            val coverSourceId = if (sourceId == MERGED_SOURCE_ID) {
+                val infoMangaId = getMergedReferencesById.await(mangaId).firstOrNull { it.isInfoManga }?.mangaId
+                infoMangaId?.let { getManga.await(it) }?.source ?: sourceId
+            } else {
+                sourceId
+            }
+            return sourceManager.get(coverSourceId) as? HttpSource
         }
     }
 
