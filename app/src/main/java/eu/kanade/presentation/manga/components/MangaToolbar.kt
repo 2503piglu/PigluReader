@@ -37,6 +37,7 @@ fun MangaToolbar(
     onClickRefresh: () -> Unit,
     onClickMigrate: (() -> Unit)?,
     onClickMerge: (() -> Unit)?,
+    onClickAutoMerge: (() -> Unit)?,
     onClickEditNotes: () -> Unit,
 
     // For action mode
@@ -138,6 +139,14 @@ fun MangaToolbar(
                             AppBar.OverflowAction(
                                 title = stringResource(MR.strings.action_merge_with_source),
                                 onClick = onClickMerge,
+                            ),
+                        )
+                    }
+                    if (onClickAutoMerge != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.action_auto_merge_manga),
+                                onClick = onClickAutoMerge,
                             ),
                         )
                     }

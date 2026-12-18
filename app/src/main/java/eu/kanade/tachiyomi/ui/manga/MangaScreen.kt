@@ -172,6 +172,9 @@ fun MangaScreen(
         onMergeClicked = {
             navigator.push(MergeSearchRoute(successState.manga.id))
         }.takeIf { successState.manga.favorite },
+        onAutoMergeClicked = viewModel::autoMerge.takeIf {
+            successState.manga.favorite && !successState.source.isLocalOrStub()
+        },
         onEditNotesClicked = { navigator.push(MangaNotesRoute(mangaId = successState.manga.id)) },
         onMultiBookmarkClicked = viewModel::bookmarkChapters,
         onMultiMarkAsReadClicked = viewModel::markChaptersRead,

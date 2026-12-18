@@ -43,9 +43,13 @@ class AutoMergeLibraryForLatestUpdates(
 ) {
 
     /**
+     * @param mangaId the one library entry to search for, or null for the whole library.
      * @param onProgress called before each manga is searched for, with how many came before it and how many there are.
      */
-    suspend fun await(onProgress: suspend (done: Int, total: Int, manga: Manga) -> Unit): Result {
+    suspend fun await(
+        mangaId: Long? = null,
+        onProgress: suspend (done: Int, total: Int, manga: Manga) -> Unit,
+    ): Result {
         val sources = candidateSources()
         if (sources.isEmpty()) return Result(mergedManga = emptyList(), sourcesAdded = 0)
 
@@ -57,6 +61,7 @@ class AutoMergeLibraryForLatestUpdates(
             .map { it.manga }
             .distinctBy { it.id }
             .filterNot { it.isLocal() }
+            .filter { mangaId == null || it.id == mangaId }
 
         libraryManga.forEachIndexed { index, manga ->
             onProgress(index, libraryManga.size, manga)

@@ -7,9 +7,11 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -68,7 +70,8 @@ class AutoMergeWorker(private val context: Context, workerParams: WorkerParamete
 
         return withContext(Dispatchers.IO) {
             try {
-                val result = autoMergeLibraryForLatestUpdates.await { done, total, manga ->
+                val mangaId = inputData.getLong(KEY_MANGA_ID, NO_MANGA_ID).takeIf { it != NO_MANGA_ID }
+                val result = autoMergeLibraryForLatestUpdates.await(mangaId) { done, total, manga ->
                     showProgress(done, total, manga.title)
                 }
                 // Until the newly linked sources are checked, a merged entry shows no more chapters than before
@@ -129,16 +132,31 @@ class AutoMergeWorker(private val context: Context, workerParams: WorkerParamete
 
     companion object {
         private const val WORK_NAME = "AutoMergeLibrary"
+        private const val KEY_MANGA_ID = "manga_id"
+        private const val NO_MANGA_ID = -1L
 
         /** Returns false if it was already running. */
         suspend fun startNow(workManager: WorkManager): Boolean {
             if (workManager.isRunning(WORK_NAME)) return false
 
-            val request = OneTimeWorkRequestBuilder<AutoMergeWorker>()
-                .addTag(WORK_NAME)
-                .build()
-            workManager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            enqueue(workManager, OneTimeWorkRequestBuilder<AutoMergeWorker>())
             return true
+        }
+
+        /** Searches for just the library entry [mangaId], after any search already running or queued. */
+        fun startForManga(workManager: WorkManager, mangaId: Long) {
+            val request = OneTimeWorkRequestBuilder<AutoMergeWorker>()
+                .setInputData(workDataOf(KEY_MANGA_ID to mangaId))
+            enqueue(workManager, request)
+        }
+
+        // One queue for every run, so two never share the progress notification or link the same manga at once
+        private fun enqueue(workManager: WorkManager, request: OneTimeWorkRequest.Builder) {
+            workManager.enqueueUniqueWork(
+                WORK_NAME,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request.addTag(WORK_NAME).build(),
+            )
         }
     }
 }
