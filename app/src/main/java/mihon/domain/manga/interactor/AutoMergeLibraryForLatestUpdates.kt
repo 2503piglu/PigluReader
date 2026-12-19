@@ -30,8 +30,8 @@ import kotlin.time.Duration.Companion.seconds
  * PigluReader customization: for every favorited manga, searches each of the user's enabled
  * sources by title and links any confident match in as another merge source (see [CreateMerge]),
  * so the whole library benefits from "whichever source posts first" without merging titles
- * one at a time. Only an exact (normalized) title match is linked, to avoid merging the wrong
- * manga under a similar name.
+ * one at a time. Only an exact (normalized) match with one of the titles the manga already has on its linked
+ * sources is linked, to avoid merging the wrong manga under a similar name.
  */
 @Inject
 class AutoMergeLibraryForLatestUpdates(
@@ -113,14 +113,18 @@ class AutoMergeLibraryForLatestUpdates(
             emptySet()
         }
         val toSearch = sources.filterNot { it.id in linkedSourceIds || it.id in recentlySearchedSourceIds }
-        if (toSearch.isEmpty()) return manga to 0
+        // A title in another script normalizes to nothing, and would match every other such title
+        val titles = (listOf(manga.title) + linkedManga.map { it.title })
+            .distinctBy { it.normalizedForMatch() }
+            .filter { it.normalizedForMatch().isNotEmpty() }
+        if (toSearch.isEmpty() || titles.isEmpty()) return manga to 0
 
         val searchSlots = Semaphore(SEARCH_PARALLELISM)
         val searches = supervisorScope {
             toSearch
                 .map { source ->
                     async {
-                        searchSlots.withPermit { findMatch(source, manga.title, failingSources) }
+                        searchSlots.withPermit { findMatch(source, titles, failingSources) }
                     }
                 }
                 .awaitAll()
@@ -143,25 +147,30 @@ class AutoMergeLibraryForLatestUpdates(
         return mangaMergeRepository.getMangaIdsByMergeId(manga.id).mapNotNull { getManga.await(it) }
     }
 
-    private suspend fun findMatch(source: HttpSource, title: String, failingSources: FailingSources): Search {
-        val page = try {
-            // A source stuck behind a captcha or down can hang far longer than its search is worth waiting for
-            withTimeoutOrNull(SEARCH_TIMEOUT) { source.getSearchManga(1, title, source.getFilterList()) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        if (page == null) {
-            failingSources.recordFailure(source.id)
-            return Search(source.id, answered = false, match = null)
-        }
-        failingSources.recordSuccess(source.id)
+    /** Searches [source] for each of [titles] in turn, until one of them finds a result named like any of them. */
+    private suspend fun findMatch(source: HttpSource, titles: List<String>, failingSources: FailingSources): Search {
+        val targets = titles.mapTo(mutableSetOf()) { it.normalizedForMatch() }
+        for (title in titles) {
+            val page = try {
+                // A source stuck behind a captcha or down can hang far longer than its search is worth waiting for
+                withTimeoutOrNull(SEARCH_TIMEOUT) { source.getSearchManga(1, title, source.getFilterList()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (page == null) {
+                failingSources.recordFailure(source.id)
+                return Search(source.id, answered = false, match = null)
+            }
+            failingSources.recordSuccess(source.id)
 
-        val target = title.normalizedForMatch()
-        val match = page.mangas.firstOrNull { it.title.normalizedForMatch() == target }
-            ?: return Search(source.id, answered = true, match = null)
-        return Search(source.id, answered = true, match = networkToLocalManga(match.toDomainManga(source.id)))
+            val match = page.mangas.firstOrNull { it.title.normalizedForMatch() in targets }
+            if (match != null) {
+                return Search(source.id, answered = true, match = networkToLocalManga(match.toDomainManga(source.id)))
+            }
+        }
+        return Search(source.id, answered = true, match = null)
     }
 
     private class Search(val sourceId: Long, val answered: Boolean, val match: Manga?)
