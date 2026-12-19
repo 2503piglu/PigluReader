@@ -231,6 +231,10 @@ class AutoMergeLibraryForLatestUpdates(
         val siteLimits: SiteLimits,
     )
 
+    private fun String.normalizedForMatch(): String {
+        return lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+    }
+
     private class SiteLimits(private val preferenceStore: PreferenceStore) {
         private val limits = ConcurrentHashMap<Long, SiteLimit>()
 
