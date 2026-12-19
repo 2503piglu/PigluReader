@@ -34,7 +34,9 @@ WHERE id = :id;
 resetHistoryByMangaId:
 UPDATE history
 SET read_at = NULL
-WHERE manga_id = :mangaId;
+WHERE manga_id = :mangaId
+-- A merged entry's history is that of the manga linked into it
+OR manga_id IN (SELECT manga_id FROM merged_manga_ref WHERE merge_id = :mangaId);
 
 removeAllHistory:
 DELETE FROM history;

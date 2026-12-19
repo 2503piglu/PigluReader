@@ -1,29 +1,57 @@
 CREATE VIEW historyView AS
 SELECT
     history.id AS id,
-    manga.id AS mangaId,
+    entry.id AS mangaId,
     chapter.id AS chapterId,
-    manga.remote_title AS title,
-    manga.remote_cover AS thumbnailUrl,
-    manga.source_id AS sourceId,
-    manga.user_favorite_at IS NOT NULL AS favorite,
-    manga.state_cover_last_modified AS coverLastModified,
+    entry.remote_title AS title,
+    entry.remote_cover AS thumbnailUrl,
+    entry.source_id AS sourceId,
+    entry.user_favorite_at IS NOT NULL AS favorite,
+    entry.state_cover_last_modified AS coverLastModified,
     chapter.remote_chapter_number AS chapterNumber,
     history.read_at AS readAt,
     history.read_duration AS readDuration,
     max_read.read_at AS maxReadAt,
     max_read.chapter_id AS maxReadAtChapterId
-FROM manga
+FROM history
 JOIN chapter
-ON manga.id = chapter.manga_id
-JOIN history
 ON chapter.id = history.chapter_id
+-- PigluReader customization: a chapter of a manga linked into a merged entry in the library is shown as that
+-- entry's, so a merged manga gets one row that opens it
+JOIN manga AS entry
+ON entry.id = coalesce(
+    (
+        SELECT ref.merge_id
+        FROM merged_manga_ref AS ref
+        JOIN manga AS merged ON merged.id = ref.merge_id
+        WHERE ref.manga_id = chapter.manga_id
+        AND merged.user_favorite_at IS NOT NULL
+        LIMIT 1
+    ),
+    chapter.manga_id
+)
 JOIN (
-    SELECT manga_id, chapter_id, MAX(read_at) AS read_at
-    FROM history
-    GROUP BY manga_id
+    SELECT entry_id, chapter_id, MAX(read_at) AS read_at
+    FROM (
+        SELECT
+            coalesce(
+                (
+                    SELECT ref.merge_id
+                    FROM merged_manga_ref AS ref
+                    JOIN manga AS merged ON merged.id = ref.merge_id
+                    WHERE ref.manga_id = read_history.manga_id
+                    AND merged.user_favorite_at IS NOT NULL
+                    LIMIT 1
+                ),
+                read_history.manga_id
+            ) AS entry_id,
+            read_history.chapter_id,
+            read_history.read_at
+        FROM history AS read_history
+    )
+    GROUP BY entry_id
 ) AS max_read
-ON chapter.manga_id = max_read.manga_id;
+ON max_read.entry_id = entry.id;
 
 history:
 SELECT
