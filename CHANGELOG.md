@@ -76,6 +76,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Fixed
+- Fix resuming a merged manga from History or the library continuing only on the source of the last chapter read. The next chapter now comes from all its linked sources
 - Fix the app crashing when moving between downloaded chapters while a page of the one you left was still loading
 - Fix merged manga downloading old chapters, and the same chapter from more than one source, after a source is linked. Only chapters new to the whole merged manga are downloaded now, once each
 - Fix new chapters of merged manga never showing in Updates. A chapter shows once, from whichever linked source had it first, and the chapter lists of newly linked sources don't flood it

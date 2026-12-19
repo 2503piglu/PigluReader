@@ -1,11 +1,16 @@
 package tachiyomi.domain.history.interactor
 
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.flow.first
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaMergeRepository
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import kotlin.math.max
 
 @Inject
@@ -13,6 +18,8 @@ class GetNextChapters(
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getManga: GetManga,
     private val historyRepository: HistoryRepository,
+    private val mangaMergeRepository: MangaMergeRepository,
+    private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
 ) {
 
     suspend fun await(onlyUnread: Boolean = true): List<Chapter> {
@@ -21,9 +28,20 @@ class GetNextChapters(
     }
 
     suspend fun await(mangaId: Long, onlyUnread: Boolean = true): List<Chapter> {
+        return readingOrder(mangaId, onlyUnread, keptChapterId = null)
+    }
+
+    /** @param keptChapterId the copy of its chapter kept when a merged entry's linked sources have several. */
+    private suspend fun readingOrder(mangaId: Long, onlyUnread: Boolean, keptChapterId: Long?): List<Chapter> {
         val manga = getManga.await(mangaId) ?: return emptyList()
-        val chapters = getChaptersByMangaId.await(mangaId, applyScanlatorFilter = true)
-            .sortedWith(getChapterSort(manga, sortDescending = false))
+        val entry = mergedEntryOf(manga) ?: manga
+        val entryChapters = if (entry.source == MERGED_SOURCE_ID) {
+            val allCopies = getMergedChaptersByMangaId.subscribeAllCopies(entry.id).first()
+            getMergedChaptersByMangaId.dedupe(allCopies, setOfNotNull(keptChapterId))
+        } else {
+            getChaptersByMangaId.await(entry.id, applyScanlatorFilter = true)
+        }
+        val chapters = entryChapters.sortedWith(getChapterSort(entry, sortDescending = false))
 
         return if (onlyUnread) {
             chapters.filterNot { it.read }
@@ -37,7 +55,7 @@ class GetNextChapters(
         fromChapterId: Long,
         onlyUnread: Boolean = true,
     ): List<Chapter> {
-        val chapters = await(mangaId, onlyUnread)
+        val chapters = readingOrder(mangaId, onlyUnread, keptChapterId = fromChapterId)
         val currChapterIndex = chapters.indexOfFirst { it.id == fromChapterId }
         val nextChapters = chapters.subList(max(0, currChapterIndex), chapters.size)
 
@@ -54,5 +72,12 @@ class GetNextChapters(
         } else {
             nextChapters.drop(1)
         }
+    }
+
+    /** The merged entry in the library that [manga] is linked into, as its chapters are read as part of it. */
+    private suspend fun mergedEntryOf(manga: Manga): Manga? {
+        if (manga.source == MERGED_SOURCE_ID) return manga
+        val mergeId = mangaMergeRepository.getMergeIdByMangaId(manga.id) ?: return null
+        return getManga.await(mergeId)?.takeIf { it.favorite }
     }
 }
