@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergedReferencesById
@@ -40,6 +41,7 @@ class MergedSource(
     private val downloadManager: DownloadManager,
     private val filterChaptersForDownload: FilterChaptersForDownload,
     private val updateMangaFromRemote: UpdateMangaFromRemote,
+    private val getChaptersByMangaId: GetChaptersByMangaId,
 ) : HttpSource() {
 
     override val id: Long = ID
@@ -68,43 +70,69 @@ class MergedSource(
      */
     @IgnorableReturnValue
     suspend fun fetchChaptersAndSync(merged: Manga, downloadChapters: Boolean = true): List<Chapter> {
-        val references = getMergedReferencesById.await(merged.id)
+        val references = getMergedReferencesById.await(merged.id).filter { it.getChapterUpdates }
         if (references.isEmpty()) return emptyList()
 
+        val chaptersBefore = references.associate { it.mangaId to getChaptersByMangaId.await(it.mangaId) }
         val semaphore = Semaphore(3)
-        return supervisorScope {
+        val newChaptersByManga = supervisorScope {
             references
-                .filter { it.getChapterUpdates }
                 .map { reference ->
                     async {
                         semaphore.withPermit {
                             try {
-                                val childManga = getManga.await(reference.mangaId) ?: return@withPermit emptyList()
+                                val childManga = getManga.await(reference.mangaId) ?: return@withPermit null
                                 val source = sourceManager.getOrStub(childManga.source)
                                 val newChapters = updateMangaFromRemote(
                                     source = source,
                                     manga = childManga,
                                     updateChapters = true,
                                 ).getOrThrow().newChapters
-
-                                if (downloadChapters && newChapters.isNotEmpty()) {
-                                    val toDownload = filterChaptersForDownload.await(merged, newChapters)
-                                    if (toDownload.isNotEmpty()) {
-                                        downloadManager.downloadChapters(childManga, toDownload)
-                                    }
-                                }
-                                newChapters
+                                childManga to newChapters
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                emptyList()
+                                null
                             }
                         }
                     }
                 }
                 .awaitAll()
-                .flatten()
+                .filterNotNull()
         }
+
+        if (downloadChapters) {
+            downloadNewChapters(merged, newChaptersByManga, chaptersBefore)
+        }
+        return newChaptersByManga.flatMap { (_, newChapters) -> newChapters }
+    }
+
+    /**
+     * Downloads each chapter that's new to the whole merge once. A source's first fetch is its whole chapter list,
+     * and a chapter number another linked source already had is one the merge already shows.
+     */
+    private suspend fun downloadNewChapters(
+        merged: Manga,
+        newChaptersByManga: List<Pair<Manga, List<Chapter>>>,
+        chaptersBefore: Map<Long, List<Chapter>>,
+    ) {
+        val knownNumbers = chaptersBefore.values
+            .flatten()
+            .filter { it.isRecognizedNumber }
+            .mapTo(mutableSetOf()) { it.chapterNumber }
+        val queuedNumbers = mutableSetOf<Double>()
+        newChaptersByManga
+            .filter { (childManga, _) -> chaptersBefore[childManga.id].orEmpty().isNotEmpty() }
+            .forEach { (childManga, newChapters) ->
+                val unseen = newChapters.filter { chapter ->
+                    !chapter.isRecognizedNumber ||
+                        (chapter.chapterNumber !in knownNumbers && queuedNumbers.add(chapter.chapterNumber))
+                }
+                val toDownload = filterChaptersForDownload.await(merged, unseen)
+                if (toDownload.isNotEmpty()) {
+                    downloadManager.downloadChapters(childManga, toDownload)
+                }
+            }
     }
 
     companion object {
