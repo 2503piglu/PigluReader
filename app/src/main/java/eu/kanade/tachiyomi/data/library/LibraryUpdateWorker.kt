@@ -263,7 +263,13 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val updateDetails = libraryPreferences.autoUpdateMetadata.get()
 
         coroutineScope {
-            mangaToUpdate.groupBy { it.manga.source }.values
+            mangaToUpdate
+                // Each merged entry refreshes its own linked sources, so they don't need to wait on one another
+                .groupBy { libraryManga ->
+                    val manga = libraryManga.manga
+                    manga.source to manga.id.takeIf { manga.source == MergedSource.ID }
+                }
+                .values
                 .sortedByDescending { it.size }
                 .map { mangaInSource ->
                     async {
