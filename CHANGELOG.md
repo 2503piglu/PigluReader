@@ -54,7 +54,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Use Material3 ModalBottomSheet instead of a vendored one for phones in AdaptiveSheet ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Improved
-- Let "Auto-merge for latest updates" search three manga at once. A site that turns the searches away is then searched for one manga at a time, while the others keep going
+- Let "Auto-merge for latest updates" search several manga at once. Each site starts at two manga at a time and gets more while it keeps answering; when a site turns the searches away, it goes back to the last number that worked, and that number is kept for later runs
 - Give each manga at most a minute in "Auto-merge for latest updates", so one manga can't hold up the rest. Sources it didn't reach are searched on the next run
 - Make "Auto-merge for latest updates" take minutes instead of hours by searching only the sources your library already uses. "Auto-merge this manga" still searches every source
 - Let "Auto-merge for latest updates" search up to 32 sources at once for each manga, double what it did before

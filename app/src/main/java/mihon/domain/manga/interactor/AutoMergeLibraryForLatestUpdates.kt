@@ -8,14 +8,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.manga.model.toDomainManga
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
@@ -51,6 +55,7 @@ class AutoMergeLibraryForLatestUpdates(
     private val networkToLocalManga: NetworkToLocalManga,
     private val createMerge: CreateMerge,
     private val getInUseSourceIds: GetInUseSourceIds,
+    private val preferenceStore: PreferenceStore,
 ) {
 
     /**
@@ -70,7 +75,7 @@ class AutoMergeLibraryForLatestUpdates(
         val failingSources = FailingSources()
         // The slots are shared by every manga searched at once, so one waiting on its slowest sources leaves the
         // rest to the others
-        val searches = Searches(Semaphore(SEARCH_PARALLELISM), failingSources, BlockingSources())
+        val searches = Searches(Semaphore(SEARCH_PARALLELISM), failingSources, SiteLimits(preferenceStore))
 
         val libraryManga = getLibraryManga.await()
             .map { it.manga }
@@ -149,10 +154,9 @@ class AutoMergeLibraryForLatestUpdates(
             toSearch
                 .map { source ->
                     async {
-                        searches.slots.withPermit {
-                            searches.blockingSources.oneAtATime(source.id) {
-                                findMatch(source, titles, searches, deadline)
-                            }
+                        // The site's own limit first, so a search waiting on it doesn't hold a shared slot
+                        searches.siteLimits.forSource(source.id).withSlot {
+                            searches.slots.withPermit { findMatch(source, titles, searches, deadline) }
                         }
                     }
                 }
@@ -199,7 +203,9 @@ class AutoMergeLibraryForLatestUpdates(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is HttpException && e.code in BLOCKING_HTTP_CODES) searches.blockingSources.record(source.id)
+                if (e is HttpException && e.code in BLOCKING_HTTP_CODES) {
+                    return Search(source.id, answered = false, match = null, blocked = true)
+                }
                 null
             }
             if (page == null) {
@@ -217,33 +223,97 @@ class AutoMergeLibraryForLatestUpdates(
         return Search(source.id, answered = true, match = null)
     }
 
-    private class Search(val sourceId: Long, val answered: Boolean, val match: Manga?)
+    private class Search(val sourceId: Long, val answered: Boolean, val match: Manga?, val blocked: Boolean = false)
 
     private class Searches(
         val slots: Semaphore,
         val failingSources: FailingSources,
-        val blockingSources: BlockingSources,
+        val siteLimits: SiteLimits,
     )
 
-    /**
-     * Sources that refused a search as too many or not allowed. Several manga are searched at once, so these are
-     * searched for one manga at a time from then on, while every other source keeps taking several.
-     */
-    private class BlockingSources {
-        private val locks = ConcurrentHashMap<Long, Mutex>()
+    private class SiteLimits(private val preferenceStore: PreferenceStore) {
+        private val limits = ConcurrentHashMap<Long, SiteLimit>()
 
-        fun record(sourceId: Long) {
-            locks.putIfAbsent(sourceId, Mutex())
-        }
-
-        suspend fun <T> oneAtATime(sourceId: Long, search: suspend () -> T): T {
-            val lock = locks[sourceId] ?: return search()
-            return lock.withLock { search() }
+        fun forSource(sourceId: Long): SiteLimit {
+            return limits.getOrPut(sourceId) {
+                SiteLimit(
+                    limitPreference = preferenceStore.getInt(
+                        Preference.appStateKey("auto_merge_manga_limit_$sourceId"),
+                        SITE_START_LIMIT,
+                    ),
+                    cappedPreference = preferenceStore.getBoolean(
+                        Preference.appStateKey("auto_merge_manga_limit_capped_$sourceId"),
+                    ),
+                )
+            }
         }
     }
 
-    private fun String.normalizedForMatch(): String {
-        return lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+    /**
+     * How many manga one site is searched for at once. It starts low and goes up while the site keeps answering.
+     * When the site turns searches away, it goes back down to the last number that worked and stays there, down to
+     * one at a time. Both are kept, so the next run starts where this one ended.
+     */
+    private class SiteLimit(
+        private val limitPreference: Preference<Int>,
+        private val cappedPreference: Preference<Boolean>,
+    ) {
+        private data class State(val running: Int, val limit: Int, val capped: Boolean, val answersAtLimit: Int)
+
+        private val state = MutableStateFlow(
+            State(
+                running = 0,
+                limit = limitPreference.get().coerceIn(1, MANGA_PARALLELISM),
+                capped = cappedPreference.get(),
+                answersAtLimit = 0,
+            ),
+        )
+
+        suspend fun withSlot(search: suspend () -> Search): Search {
+            val limitWhenStarted = acquire()
+            val result = try {
+                search()
+            } finally {
+                state.update { it.copy(running = it.running - 1) }
+            }
+            record(result, limitWhenStarted)
+            return result
+        }
+
+        private suspend fun acquire(): Int {
+            while (true) {
+                val current = state.value
+                if (current.running >= current.limit) {
+                    val _ = state.first { it.running < it.limit }
+                    continue
+                }
+                if (state.compareAndSet(current, current.copy(running = current.running + 1))) return current.limit
+            }
+        }
+
+        private fun record(search: Search, limitWhenStarted: Int) {
+            val updated = state.updateAndGet { current ->
+                when {
+                    // Searches started together are turned away together, so only the first one lowers the limit
+                    search.blocked && current.limit == limitWhenStarted -> current.copy(
+                        limit = (current.limit - 1).coerceAtLeast(1),
+                        capped = true,
+                        answersAtLimit = 0,
+                    )
+                    search.answered && !current.capped && current.limit < MANGA_PARALLELISM -> {
+                        val answers = current.answersAtLimit + 1
+                        if (answers >= RAMP_UP_AFTER_ANSWERS) {
+                            current.copy(limit = current.limit + 1, answersAtLimit = 0)
+                        } else {
+                            current.copy(answersAtLimit = answers)
+                        }
+                    }
+                    else -> current
+                }
+            }
+            if (updated.limit != limitPreference.get()) limitPreference.set(updated.limit)
+            if (updated.capped != cappedPreference.get()) cappedPreference.set(updated.capped)
+        }
     }
 
     /**
@@ -271,7 +341,9 @@ class AutoMergeLibraryForLatestUpdates(
 }
 
 private const val SEARCH_PARALLELISM = 32
-private const val MANGA_PARALLELISM = 3
+private const val MANGA_PARALLELISM = 6
+private const val SITE_START_LIMIT = 2
+private const val RAMP_UP_AFTER_ANSWERS = 3
 
 // Too many requests, forbidden and unavailable, the answers a site gives an app it's turning away
 private val BLOCKING_HTTP_CODES = setOf(403, 429, 503)
