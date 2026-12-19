@@ -4,7 +4,6 @@ import android.content.Context
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
-import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +16,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.io.Format
@@ -32,8 +32,9 @@ class ChapterLoader(
     private val appScope: CoroutineScope,
     private val canLoadAhead: () -> Boolean,
     private val isBeingRead: (ReaderChapter) -> Boolean,
-    private val manga: Manga,
-    private val source: Source,
+    /** Every manga whose chapters this reader can open, by id: more than one when it reads a merged manga. */
+    private val linkedManga: Map<Long, Manga>,
+    private val sourceManager: SourceManager,
 ) {
 
     /**
@@ -85,6 +86,8 @@ class ChapterLoader(
      */
     private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
         val dbChapter = chapter.chapter
+        val manga = linkedManga.getValue(dbChapter.mangaId)
+        val source = sourceManager.getOrStub(manga.source)
         val isDownloaded = downloadManager.isChapterDownloadedOnDisk(
             dbChapter.name,
             dbChapter.scanlator,

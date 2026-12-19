@@ -25,7 +25,6 @@ import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.cache.CoverCache
-import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -45,7 +44,6 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
-import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
 import eu.kanade.tachiyomi.util.editCover
 import eu.kanade.tachiyomi.util.lang.byteSize
@@ -79,17 +77,19 @@ import mihon.data.cache.ChapterCache
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.download.service.DownloadPreferences
-import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaMergeRepository
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.image.LocalCoverManager
 import tachiyomi.source.local.isLocal
@@ -116,7 +116,8 @@ class ReaderViewModel(
     private val trackChapter: TrackChapter,
     private val getManga: GetManga,
     private val getChaptersByMangaId: GetChaptersByMangaId,
-    private val getNextChapters: GetNextChapters,
+    private val mangaMergeRepository: MangaMergeRepository,
+    private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
     private val upsertHistory: UpsertHistory,
     private val updateChapter: UpdateChapter,
     private val setMangaViewerFlags: SetMangaViewerFlags,
@@ -126,7 +127,6 @@ class ReaderViewModel(
     private val updateManga: UpdateManga,
     private val coverCache: CoverCache,
     private val chapterCache: ChapterCache,
-    private val downloadCache: DownloadCache,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -208,12 +208,24 @@ class ReaderViewModel(
 
     private var chapterToDownload: Download? = null
 
+    /** The merged manga in the library whose chapters this reader goes through, if the manga is linked into one. */
+    private var mergedEntry: Manga? = null
+
+    /** Every manga whose chapters this reader can open, by id: the merged manga's linked sources, or just [manga]. */
+    private var linkedManga: Map<Long, Manga> = emptyMap()
+
     private var unfilteredChapterList: List<Chapter>? = null
 
     private suspend fun getUnfilteredChapterList(): List<Chapter> {
-        return unfilteredChapterList
-            ?: getChaptersByMangaId.await(manga!!.id, applyScanlatorFilter = false)
-                .also { unfilteredChapterList = it }
+        unfilteredChapterList?.let { return it }
+        val entry = mergedEntry
+        val chapters = if (entry != null) {
+            getMergedChaptersByMangaId.subscribeAllCopies(entry.id).first()
+        } else {
+            getChaptersByMangaId.await(manga!!.id, applyScanlatorFilter = false)
+        }
+        unfilteredChapterList = chapters
+        return chapters
     }
 
     /**
@@ -222,15 +234,21 @@ class ReaderViewModel(
     private lateinit var chapterList: List<ReaderChapter>
 
     private suspend fun loadChapterList(): List<ReaderChapter> {
-        val manga = manga!!
-        val chapters = getChaptersByMangaId.await(manga.id, applyScanlatorFilter = true)
-            .let { filtered ->
-                if (filtered.any { it.id == chapterId }) {
-                    filtered
-                } else {
-                    filtered + getUnfilteredChapterList().filter { it.id == chapterId }
+        val entry = mergedEntry
+        // A merged manga is read in its own order and with its own filters, across its linked sources
+        val listManga = entry ?: manga!!
+        val chapters = if (entry != null) {
+            getMergedReadingCopies(entry)
+        } else {
+            getChaptersByMangaId.await(listManga.id, applyScanlatorFilter = true)
+                .let { filtered ->
+                    if (filtered.any { it.id == chapterId }) {
+                        filtered
+                    } else {
+                        filtered + getUnfilteredChapterList().filter { it.id == chapterId }
+                    }
                 }
-            }
+        }
 
         val selectedChapter = chapters.find { it.id == chapterId }
             ?: error("Requested chapter of id $chapterId not found in chapter list")
@@ -241,30 +259,18 @@ class ReaderViewModel(
                     when {
                         readerPreferences.skipRead.get() && it.read -> true
                         readerPreferences.skipFiltered.get() -> {
-                            (manga.unreadFilterRaw == Manga.CHAPTER_SHOW_READ && !it.read) ||
-                                (manga.unreadFilterRaw == Manga.CHAPTER_SHOW_UNREAD && it.read) ||
+                            (listManga.unreadFilterRaw == Manga.CHAPTER_SHOW_READ && !it.read) ||
+                                (listManga.unreadFilterRaw == Manga.CHAPTER_SHOW_UNREAD && it.read) ||
                                 (
-                                    manga.downloadedFilterRaw == Manga.CHAPTER_SHOW_DOWNLOADED &&
-                                        !downloadManager.isChapterDownloaded(
-                                            it.name,
-                                            it.scanlator,
-                                            it.url,
-                                            manga.title,
-                                            manga.source,
-                                        )
+                                    listManga.downloadedFilterRaw == Manga.CHAPTER_SHOW_DOWNLOADED &&
+                                        !isDownloaded(it)
                                     ) ||
                                 (
-                                    manga.downloadedFilterRaw == Manga.CHAPTER_SHOW_NOT_DOWNLOADED &&
-                                        downloadManager.isChapterDownloaded(
-                                            it.name,
-                                            it.scanlator,
-                                            it.url,
-                                            manga.title,
-                                            manga.source,
-                                        )
+                                    listManga.downloadedFilterRaw == Manga.CHAPTER_SHOW_NOT_DOWNLOADED &&
+                                        isDownloaded(it)
                                     ) ||
-                                (manga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_BOOKMARKED && !it.bookmark) ||
-                                (manga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_NOT_BOOKMARKED && it.bookmark)
+                                (listManga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_BOOKMARKED && !it.bookmark) ||
+                                (listManga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_NOT_BOOKMARKED && it.bookmark)
                         }
                         else -> false
                     }
@@ -280,7 +286,7 @@ class ReaderViewModel(
         }
 
         return chaptersForReader
-            .sortedWith(getChapterSort(manga, sortDescending = false))
+            .sortedWith(getChapterSort(listManga, sortDescending = false))
             .run {
                 if (readerPreferences.skipDupe.get()) {
                     removeDuplicates(selectedChapter)
@@ -290,12 +296,50 @@ class ReaderViewModel(
             }
             .run {
                 if (basePreferences.downloadedOnly.get()) {
-                    filterDownloaded(manga, downloadCache)
+                    filter { linkedManga[it.mangaId]?.isLocal() == true || isDownloaded(it) }
                 } else {
                     this
                 }
             }
             .map(::ReaderChapter)
+    }
+
+    /**
+     * One copy of each of [entry]'s chapters across its linked sources: the opened one for its chapter, else a
+     * downloaded one, so reading on doesn't switch to another source's copy of a chapter already on the device.
+     */
+    private suspend fun getMergedReadingCopies(entry: Manga): List<Chapter> {
+        val allCopies = getMergedChaptersByMangaId.subscribeAllCopies(entry.id).first()
+        val openedChapter = allCopies.find { it.id == chapterId }
+            ?: error("Requested chapter of id $chapterId not found in chapter list")
+        val downloadedCopyIds = allCopies
+            .filter { it.chapterNumber != openedChapter.chapterNumber && isDownloaded(it) }
+            .map { it.id }
+        return getMergedChaptersByMangaId.dedupe(allCopies, downloadedCopyIds.toSet() + openedChapter.id)
+    }
+
+    private fun isDownloaded(chapter: Chapter): Boolean {
+        val chapterManga = linkedManga[chapter.mangaId] ?: return false
+        return downloadManager.isChapterDownloaded(
+            chapter.name,
+            chapter.scanlator,
+            chapter.url,
+            chapterManga.title,
+            chapterManga.source,
+        )
+    }
+
+    /** The merged manga in the library that [openedManga] is linked into, as its chapters are read as part of it. */
+    private suspend fun getMergedEntry(openedManga: Manga): Manga? {
+        if (openedManga.source == MERGED_SOURCE_ID) return openedManga
+        val mergeId = mangaMergeRepository.getMergeIdByMangaId(openedManga.id) ?: return null
+        return getManga.await(mergeId)?.takeIf { it.favorite }
+    }
+
+    private suspend fun getLinkedManga(openedManga: Manga, entry: Manga?): Map<Long, Manga> {
+        if (entry == null) return mapOf(openedManga.id to openedManga)
+        val linked = mangaMergeRepository.getMangaIdsByMergeId(entry.id).mapNotNull { getManga.await(it) }
+        return linked.associateBy { it.id } + (openedManga.id to openedManga)
     }
 
     private var incognitoMode: Boolean = false
@@ -354,6 +398,9 @@ class ReaderViewModel(
                 incognitoMode = getIncognitoState.await(manga.source)
                 mutableState.update { it.copy(manga = manga, source = source) }
                 if (chapterId == -1L) chapterId = initialChapterId
+                val entry = getMergedEntry(manga)
+                mergedEntry = entry
+                linkedManga = getLinkedManga(manga, entry)
 
                 loader = ChapterLoader(
                     context,
@@ -363,8 +410,8 @@ class ReaderViewModel(
                     appScope,
                     ::canLoadAhead,
                     { it === activeChapter },
-                    manga,
-                    source,
+                    linkedManga,
+                    sourceManager,
                 )
 
                 chapterList = loadChapterList()
@@ -499,15 +546,14 @@ class ReaderViewModel(
         }
 
         if (chapter.pageLoader?.isLocal == false) {
-            val manga = manga ?: return
             val dbChapter = chapter.chapter
-            val source = state.value.source ?: return
+            val chapterManga = linkedManga[dbChapter.mangaId] ?: return
             val isDownloaded = downloadManager.isChapterDownloadedOnDisk(
                 dbChapter.name,
                 dbChapter.scanlator,
                 dbChapter.url,
-                manga.title,
-                source,
+                chapterManga.title,
+                sourceManager.getOrStub(chapterManga.source),
             )
             if (isDownloaded) {
                 chapter.state = ReaderChapter.State.Wait
@@ -565,34 +611,24 @@ class ReaderViewModel(
 
     private fun downloadNextChapters() {
         if (downloadAheadAmount == 0) return
-        val manga = manga ?: return
 
         // Only download ahead if current + next chapter is already downloaded too to avoid jank
         if (getCurrentChapter()?.pageLoader !is DownloadPageLoader) return
         val nextChapter = state.value.viewerChapters?.nextChapter?.chapter ?: return
 
         viewModelScope.launch(Dispatchers.IO) {
-            val isNextChapterDownloaded = downloadManager.isChapterDownloaded(
-                nextChapter.name,
-                nextChapter.scanlator,
-                nextChapter.url,
-                manga.title,
-                manga.source,
-            )
-            if (!isNextChapterDownloaded) return@launch
+            if (!isDownloaded(nextChapter)) return@launch
 
-            val chaptersToDownload = getNextChapters.await(manga.id, nextChapter.id).run {
-                if (readerPreferences.skipDupe.get()) {
-                    removeDuplicates(nextChapter)
-                } else {
-                    this
-                }
-            }.take(downloadAheadAmount)
+            // The reader's own list, so a merged manga downloads the copies it will read
+            val chaptersToDownload = chapterList.map { it.chapter }
+                .dropWhile { it.id != nextChapter.id }
+                .filterNot { it.read }
+                .take(downloadAheadAmount)
 
-            downloadManager.downloadChapters(
-                manga,
-                chaptersToDownload,
-            )
+            chaptersToDownload.groupBy { it.mangaId }.forEach { (chapterMangaId, mangaChapters) ->
+                val chapterManga = linkedManga[chapterMangaId] ?: return@forEach
+                downloadManager.downloadChapters(chapterManga, mangaChapters)
+            }
         }
     }
 
@@ -712,7 +748,8 @@ class ReaderViewModel(
 
         val markDuplicateAsRead = libraryPreferences.markDuplicateReadChapterAsRead.get()
             .contains(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_EXISTING)
-        if (!markDuplicateAsRead) return
+        // A merged manga's copies of a chapter are the same chapter from different sources
+        if (!markDuplicateAsRead && mergedEntry == null) return
 
         val duplicateUnreadChapters = getUnfilteredChapterList()
             .mapNotNull { chapter ->
@@ -781,7 +818,11 @@ class ReaderViewModel(
         return state.value.currentChapter
     }
 
-    fun getSource() = state.value.source as? HttpSource
+    fun getSource(): HttpSource? {
+        val chapterManga = getCurrentChapter()?.let { linkedManga[it.chapter.mangaId] }
+        val chapterSource = chapterManga?.let { sourceManager.getOrStub(it.source) } ?: state.value.source
+        return chapterSource as? HttpSource
+    }
 
     fun getChapterUrl(): String? {
         val sChapter = getCurrentChapter()?.chapter?.toSChapter() ?: return null
@@ -1076,8 +1117,10 @@ class ReaderViewModel(
      * manager handles persisting them across process deaths.
      */
     private suspend fun enqueueDeleteChapters(chapters: List<Chapter>) {
-        val manga = manga ?: return
-        downloadManager.enqueueChaptersToDelete(chapters, manga)
+        chapters.groupBy { it.mangaId }.forEach { (chapterMangaId, mangaChapters) ->
+            val chapterManga = linkedManga[chapterMangaId] ?: return@forEach
+            downloadManager.enqueueChaptersToDelete(mangaChapters, chapterManga)
+        }
     }
 
     /**
