@@ -42,18 +42,20 @@ class AutoMergeLibraryForLatestUpdates(
     private val sourcePreferences: SourcePreferences,
     private val networkToLocalManga: NetworkToLocalManga,
     private val createMerge: CreateMerge,
+    private val getInUseSourceIds: GetInUseSourceIds,
 ) {
 
     /**
-     * @param mangaId the one library entry to search for, or null for the whole library. A single entry is searched
-     * on every source again, as asking for it means the earlier searches aren't trusted.
+     * @param mangaId the one library entry to search for, or null for the whole library. The whole library is only
+     * searched on sources it already uses, as every installed source takes hours. A single entry is searched on every
+     * source, including ones searched before, as asking for it means the earlier searches aren't trusted.
      * @param onProgress called before each manga is searched for, with how many came before it and how many there are.
      */
     suspend fun await(
         mangaId: Long? = null,
         onProgress: suspend (done: Int, total: Int, manga: Manga) -> Unit,
     ): Result {
-        val sources = candidateSources()
+        val sources = candidateSources(onlyInUse = mangaId == null)
         if (sources.isEmpty()) return Result(mergedManga = emptyList(), sourcesAdded = 0)
 
         val mergedManga = mutableListOf<Manga>()
@@ -91,11 +93,13 @@ class AutoMergeLibraryForLatestUpdates(
         return Result(mergedManga, sourcesAdded)
     }
 
-    private suspend fun candidateSources(): List<HttpSource> {
+    private suspend fun candidateSources(onlyInUse: Boolean): List<HttpSource> {
         val enabledLanguages = sourcePreferences.enabledLanguages.get()
         val disabledSources = sourcePreferences.disabledSources.get()
+        val inUseSourceIds = if (onlyInUse) getInUseSourceIds.await() else null
         return sourceManager.getOnlineSources()
             .filter { it.id != MERGED_SOURCE_ID && it.lang in enabledLanguages && "${it.id}" !in disabledSources }
+            .filter { inUseSourceIds == null || it.id in inUseSourceIds }
     }
 
     /** Returns [manga]'s library entry once linked, and the number of new sources linked in for it. */

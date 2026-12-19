@@ -21,6 +21,10 @@ class GetInUseSourceIds(
     private val mangaMergeRepository: MangaMergeRepository,
 ) {
 
+    suspend fun await(): Set<Long> {
+        return sourceIdsOf(getLibraryManga.await())
+    }
+
     fun subscribe(): Flow<Set<Long>> {
         return getLibraryManga.subscribe().map { sourceIdsOf(it) }
     }
