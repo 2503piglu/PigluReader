@@ -23,9 +23,35 @@ ON manga.id = chapter.manga_id
 LEFT JOIN excluded_scanlator
 ON manga.id = excluded_scanlator.manga_id
 AND chapter.remote_scanlator = excluded_scanlator.scanlator
-WHERE user_favorite_at IS NOT NULL
-AND state_date_fetch > user_favorite_at
-ORDER BY state_date_fetch DESC;
+WHERE (
+    manga.user_favorite_at IS NOT NULL
+    AND chapter.state_date_fetch > manga.user_favorite_at
+) OR EXISTS (
+    -- PigluReader customization: a merged entry owns no chapters, so the chapters of the manga linked into it count
+    SELECT 1
+    FROM merged_manga_ref AS ref
+    JOIN manga AS merged ON merged.id = ref.merge_id
+    WHERE ref.manga_id = manga.id
+    AND merged.user_favorite_at IS NOT NULL
+    AND chapter.state_date_fetch > merged.user_favorite_at
+    -- A newly linked source's first fetch brings its whole chapter list at once, none of it new
+    AND chapter.state_date_fetch > (
+        SELECT min(first_fetch.state_date_fetch) FROM chapter AS first_fetch WHERE first_fetch.manga_id = manga.id
+    ) + 60000
+    -- Only the copy fetched first, so a chapter one linked source already had isn't news from another
+    AND NOT EXISTS (
+        SELECT 1
+        FROM merged_manga_ref AS sibling_ref
+        JOIN chapter AS copy ON copy.manga_id = sibling_ref.manga_id
+        WHERE sibling_ref.merge_id = ref.merge_id
+        AND copy.remote_chapter_number = chapter.remote_chapter_number
+        AND (
+            copy.state_date_fetch < chapter.state_date_fetch
+            OR (copy.state_date_fetch = chapter.state_date_fetch AND copy.id < chapter.id)
+        )
+    )
+)
+ORDER BY chapter.state_date_fetch DESC;
 
 getRecentUpdatesWithFilters:
 SELECT

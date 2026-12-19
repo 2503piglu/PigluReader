@@ -74,6 +74,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Fixed
+- Fix new chapters of merged manga never showing in Updates. A chapter shows once, from whichever linked source had it first, and the chapter lists of newly linked sources don't flood it
 - Fix some merged manga showing a blank cover in the library, when the cover's site only serves it to its own source
 - Fix merged manga showing no unread count in the library, and being left out by the unread filter and unread sort
 - Fix "Update all" in the Extensions screen failing when there are many updates: it now updates a few extensions at a time, and a failed update no longer holds up the rest
