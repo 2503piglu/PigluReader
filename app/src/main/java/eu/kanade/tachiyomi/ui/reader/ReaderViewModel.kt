@@ -214,6 +214,9 @@ class ReaderViewModel(
     /** Every manga whose chapters this reader can open, by id: the merged manga's linked sources, or just [manga]. */
     private var linkedManga: Map<Long, Manga> = emptyMap()
 
+    /** The source of each of [linkedManga], by manga id. */
+    private var linkedSources: Map<Long, Source> = emptyMap()
+
     private var unfilteredChapterList: List<Chapter>? = null
 
     private suspend fun getUnfilteredChapterList(): List<Chapter> {
@@ -401,6 +404,7 @@ class ReaderViewModel(
                 val entry = getMergedEntry(manga)
                 mergedEntry = entry
                 linkedManga = getLinkedManga(manga, entry)
+                linkedSources = linkedManga.mapValues { (_, linked) -> sourceManager.getOrStub(linked.source) }
 
                 loader = ChapterLoader(
                     context,
@@ -819,8 +823,7 @@ class ReaderViewModel(
     }
 
     fun getSource(): HttpSource? {
-        val chapterManga = getCurrentChapter()?.let { linkedManga[it.chapter.mangaId] }
-        val chapterSource = chapterManga?.let { sourceManager.getOrStub(it.source) } ?: state.value.source
+        val chapterSource = getCurrentChapter()?.let { linkedSources[it.chapter.mangaId] } ?: state.value.source
         return chapterSource as? HttpSource
     }
 
