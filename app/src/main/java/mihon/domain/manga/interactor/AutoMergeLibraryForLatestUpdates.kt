@@ -203,7 +203,7 @@ class AutoMergeLibraryForLatestUpdates(
     data class Result(val mergedManga: List<Manga>, val sourcesAdded: Int)
 }
 
-private const val SEARCH_PARALLELISM = 16
+private const val SEARCH_PARALLELISM = 32
 private val SEARCH_TIMEOUT = 8.seconds
 
 // Long enough that most runs search only what's new, short enough that a title a source adds later is still found
