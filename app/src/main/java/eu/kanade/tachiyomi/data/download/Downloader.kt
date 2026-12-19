@@ -60,9 +60,12 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
@@ -90,6 +93,9 @@ class Downloader(
     private val getTracks: GetTracks,
     private val store: DownloadStore,
     private val notifier: DownloadNotifier,
+    private val mangaMergeRepository: MangaMergeRepository,
+    private val getChaptersByMangaId: GetChaptersByMangaId,
+    private val getManga: GetManga,
 ) {
     /**
      * Queue where active downloads are kept.
@@ -100,6 +106,8 @@ class Downloader(
     // Held by every start, stop and queue edit, which come from the main thread, the download worker and the
     // deletion jobs, so a check of isRunning can't interleave with another caller's start or stop
     private val lock = Mutex()
+
+    private val failedLinkedCopies = ConcurrentHashMap.newKeySet<Long>()
 
     // Kept when canceled, so the next job can wait for it to finish
     @Volatile
@@ -320,6 +328,7 @@ class Downloader(
             if (download !in queueState.value) return@launch
 
             downloadChapter(download, slots, pagesStarted)
+            if (download.status == Download.State.ERROR) queueFromOtherLinkedSource(download)
 
             // Remove successful download from queue
             if (download.status == Download.State.DOWNLOADED) {
@@ -401,6 +410,27 @@ class Downloader(
             }
         }
         return false
+    }
+
+    /**
+     * Queues [failed]'s chapter from another source linked into the same merged manga, if one has it. Each copy
+     * that failed is remembered, so a chapter every source fails on stops once all of them were tried.
+     */
+    private suspend fun queueFromOtherLinkedSource(failed: Download) {
+        failedLinkedCopies += failed.chapter.id
+        if (!failed.chapter.isRecognizedNumber) return
+        val mergeId = mangaMergeRepository.getMergeIdByMangaId(failed.manga.id) ?: return
+
+        val otherCopy = mangaMergeRepository.getMangaIdsByMergeId(mergeId)
+            .filter { it != failed.manga.id }
+            .firstNotNullOfOrNull { linkedMangaId ->
+                getChaptersByMangaId.await(linkedMangaId).firstOrNull {
+                    it.chapterNumber == failed.chapter.chapterNumber && it.id !in failedLinkedCopies
+                }
+            }
+            ?: return
+        val linkedManga = getManga.await(otherCopy.mangaId) ?: return
+        val _ = queueChapters(linkedManga, listOf(otherCopy), autoStart = false)
     }
 
     /**

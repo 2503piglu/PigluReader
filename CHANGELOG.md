@@ -55,6 +55,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Use Material3 ModalBottomSheet instead of a vendored one for phones in AdaptiveSheet ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Improved
+- When a merged manga's chapter fails to download, download it from another linked source that has it
 - Update merged manga several at a time during a library update, instead of one after another
 - Let "Auto-merge for latest updates" search several manga at once. Each site starts at two manga at a time and gets more while it keeps answering; when a site turns the searches away, it goes back to the last number that worked, and that number is kept for later runs
 - Give each manga at most a minute in "Auto-merge for latest updates", so one manga can't hold up the rest. Sources it didn't reach are searched on the next run
