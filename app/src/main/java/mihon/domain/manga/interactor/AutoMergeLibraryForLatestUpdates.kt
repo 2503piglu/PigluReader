@@ -22,6 +22,8 @@ import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -43,7 +45,8 @@ class AutoMergeLibraryForLatestUpdates(
 ) {
 
     /**
-     * @param mangaId the one library entry to search for, or null for the whole library.
+     * @param mangaId the one library entry to search for, or null for the whole library. A single entry is searched
+     * on every source again, as asking for it means the earlier searches aren't trusted.
      * @param onProgress called before each manga is searched for, with how many came before it and how many there are.
      */
     suspend fun await(
@@ -66,7 +69,12 @@ class AutoMergeLibraryForLatestUpdates(
         libraryManga.forEachIndexed { index, manga ->
             onProgress(index, libraryManga.size, manga)
             val (merged, addedForThisManga) = try {
-                linkMatches(manga, sources.filterNot(failingSources::isFailing), failingSources)
+                linkMatches(
+                    manga = manga,
+                    sources = sources.filterNot(failingSources::isFailing),
+                    failingSources = failingSources,
+                    skipRecentSearches = mangaId == null,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -95,13 +103,20 @@ class AutoMergeLibraryForLatestUpdates(
         manga: Manga,
         sources: List<HttpSource>,
         failingSources: FailingSources,
+        skipRecentSearches: Boolean,
     ): Pair<Manga, Int> {
-        val alreadyLinked = linkedSourceIds(manga)
-        val toSearch = sources.filterNot { it.id in alreadyLinked }
+        val linkedManga = linkedManga(manga)
+        val linkedSourceIds = linkedManga.mapTo(mutableSetOf()) { it.source }
+        val recentlySearchedSourceIds = if (skipRecentSearches) {
+            mangaMergeRepository.getAutoMergeSearchedSourceIds(manga.id, since = Clock.System.now() - SEARCH_MEMORY)
+        } else {
+            emptySet()
+        }
+        val toSearch = sources.filterNot { it.id in linkedSourceIds || it.id in recentlySearchedSourceIds }
         if (toSearch.isEmpty()) return manga to 0
 
         val searchSlots = Semaphore(SEARCH_PARALLELISM)
-        val matches = supervisorScope {
+        val searches = supervisorScope {
             toSearch
                 .map { source ->
                     async {
@@ -109,22 +124,26 @@ class AutoMergeLibraryForLatestUpdates(
                     }
                 }
                 .awaitAll()
-        }.filterNotNull()
+        }
 
+        val matches = searches.mapNotNull { it.match }
         var current = manga
         for (match in matches) {
             current = createMerge.await(current, match)
         }
+        // Only searches that got an answer, so a source that was down is searched again next time
+        val answeredSourceIds = searches.filter { it.answered }.map { it.sourceId }
+        mangaMergeRepository.recordAutoMergeSearches(current.id, answeredSourceIds, searchedAt = Clock.System.now())
         return current to matches.size
     }
 
-    private suspend fun linkedSourceIds(manga: Manga): Set<Long> {
-        if (manga.source != MERGED_SOURCE_ID) return setOf(manga.source)
-        return mangaMergeRepository.getMangaIdsByMergeId(manga.id)
-            .mapNotNullTo(mutableSetOf()) { getManga.await(it)?.source }
+    /** [manga] itself, or every manga linked into it if it's a merged entry. */
+    private suspend fun linkedManga(manga: Manga): List<Manga> {
+        if (manga.source != MERGED_SOURCE_ID) return listOf(manga)
+        return mangaMergeRepository.getMangaIdsByMergeId(manga.id).mapNotNull { getManga.await(it) }
     }
 
-    private suspend fun findMatch(source: HttpSource, title: String, failingSources: FailingSources): Manga? {
+    private suspend fun findMatch(source: HttpSource, title: String, failingSources: FailingSources): Search {
         val page = try {
             // A source stuck behind a captcha or down can hang far longer than its search is worth waiting for
             withTimeoutOrNull(SEARCH_TIMEOUT) { source.getSearchManga(1, title, source.getFilterList()) }
@@ -135,14 +154,17 @@ class AutoMergeLibraryForLatestUpdates(
         }
         if (page == null) {
             failingSources.recordFailure(source.id)
-            return null
+            return Search(source.id, answered = false, match = null)
         }
         failingSources.recordSuccess(source.id)
 
         val target = title.normalizedForMatch()
-        val match = page.mangas.firstOrNull { it.title.normalizedForMatch() == target } ?: return null
-        return networkToLocalManga(match.toDomainManga(source.id))
+        val match = page.mangas.firstOrNull { it.title.normalizedForMatch() == target }
+            ?: return Search(source.id, answered = true, match = null)
+        return Search(source.id, answered = true, match = networkToLocalManga(match.toDomainManga(source.id)))
     }
+
+    private class Search(val sourceId: Long, val answered: Boolean, val match: Manga?)
 
     private fun String.normalizedForMatch(): String {
         return lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
@@ -174,4 +196,7 @@ class AutoMergeLibraryForLatestUpdates(
 
 private const val SEARCH_PARALLELISM = 16
 private val SEARCH_TIMEOUT = 8.seconds
+
+// Long enough that most runs search only what's new, short enough that a title a source adds later is still found
+private val SEARCH_MEMORY = 30.days
 private const val FAILURES_BEFORE_SKIPPING = 3

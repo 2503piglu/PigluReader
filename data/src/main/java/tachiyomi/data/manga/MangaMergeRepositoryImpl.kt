@@ -9,6 +9,7 @@ import dev.zacsweers.metro.SingleIn
 import tachiyomi.data.Database
 import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.manga.repository.MangaMergeRepository
+import kotlin.time.Instant
 
 @Inject
 @SingleIn(AppScope::class)
@@ -53,6 +54,25 @@ class MangaMergeRepositoryImpl(
 
     override suspend fun deleteByMergeId(mergeId: Long) {
         database.mergedQueries.deleteByMergeId(mergeId)
+    }
+
+    override suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long> {
+        return database.auto_merge_searchQueries
+            .getSourceIdsSearchedSince(mangaId = mangaId, since = since.toEpochMilliseconds())
+            .awaitAsList()
+            .toSet()
+    }
+
+    override suspend fun recordAutoMergeSearches(mangaId: Long, sourceIds: Collection<Long>, searchedAt: Instant) {
+        database.transaction {
+            sourceIds.forEach { sourceId ->
+                database.auto_merge_searchQueries.upsert(
+                    mangaId = mangaId,
+                    sourceId = sourceId,
+                    searchedAt = searchedAt.toEpochMilliseconds(),
+                )
+            }
+        }
     }
 
     private fun mapReference(

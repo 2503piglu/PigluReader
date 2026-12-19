@@ -1,0 +1,17 @@
+-- PigluReader customization: which sources auto-merge already searched for a library entry, so later runs only
+-- search what's new instead of the whole library on every source again.
+CREATE TABLE auto_merge_search(
+    manga_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
+    searched_at INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, source_id),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getSourceIdsSearchedSince:
+SELECT source_id FROM auto_merge_search WHERE manga_id = :mangaId AND searched_at >= :since;
+
+upsert:
+INSERT OR REPLACE INTO auto_merge_search(manga_id, source_id, searched_at)
+VALUES (:mangaId, :sourceId, :searchedAt);

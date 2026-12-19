@@ -1,0 +1,8 @@
+CREATE TABLE auto_merge_search(
+    manga_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
+    searched_at INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, source_id),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
