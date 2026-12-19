@@ -23,8 +23,11 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * PigluReader customization: for every favorited manga, searches each of the user's enabled
@@ -48,7 +51,8 @@ class AutoMergeLibraryForLatestUpdates(
     /**
      * @param mangaId the one library entry to search for, or null for the whole library. The whole library is only
      * searched on sources it already uses, as every installed source takes hours. A single entry is searched on every
-     * source, including ones searched before, as asking for it means the earlier searches aren't trusted.
+     * source, including ones searched before, as asking for it means the earlier searches aren't trusted. In the
+     * whole library each entry gets a limited time, and the sources it didn't reach are searched on the next run.
      * @param onProgress called before each manga is searched for, with how many came before it and how many there are.
      */
     suspend fun await(
@@ -76,6 +80,7 @@ class AutoMergeLibraryForLatestUpdates(
                     sources = sources.filterNot(failingSources::isFailing),
                     failingSources = failingSources,
                     skipRecentSearches = mangaId == null,
+                    timeLimit = MANGA_TIME_LIMIT.takeIf { mangaId == null },
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -108,6 +113,7 @@ class AutoMergeLibraryForLatestUpdates(
         sources: List<HttpSource>,
         failingSources: FailingSources,
         skipRecentSearches: Boolean,
+        timeLimit: Duration?,
     ): Pair<Manga, Int> {
         val linkedManga = linkedManga(manga)
         val linkedSourceIds = linkedManga.mapTo(mutableSetOf()) { it.source }
@@ -123,12 +129,13 @@ class AutoMergeLibraryForLatestUpdates(
             .filter { it.normalizedForMatch().isNotEmpty() }
         if (toSearch.isEmpty() || titles.isEmpty()) return manga to 0
 
+        val deadline = timeLimit?.let { TimeSource.Monotonic.markNow() + it }
         val searchSlots = Semaphore(SEARCH_PARALLELISM)
         val searches = supervisorScope {
             toSearch
                 .map { source ->
                     async {
-                        searchSlots.withPermit { findMatch(source, titles, failingSources) }
+                        searchSlots.withPermit { findMatch(source, titles, failingSources, deadline) }
                     }
                 }
                 .awaitAll()
@@ -151,20 +158,34 @@ class AutoMergeLibraryForLatestUpdates(
         return mangaMergeRepository.getMangaIdsByMergeId(manga.id).mapNotNull { getManga.await(it) }
     }
 
-    /** Searches [source] for each of [titles] in turn, until one of them finds a result named like any of them. */
-    private suspend fun findMatch(source: HttpSource, titles: List<String>, failingSources: FailingSources): Search {
+    /**
+     * Searches [source] for each of [titles] in turn, until one of them finds a result named like any of them. Past
+     * [deadline] it stops without an answer, so [source] is searched again next time.
+     */
+    private suspend fun findMatch(
+        source: HttpSource,
+        titles: List<String>,
+        failingSources: FailingSources,
+        deadline: TimeMark?,
+    ): Search {
         val targets = titles.mapTo(mutableSetOf()) { it.normalizedForMatch() }
         for (title in titles) {
+            val timeLeft = deadline?.let { -it.elapsedNow() } ?: SEARCH_TIMEOUT
+            if (!timeLeft.isPositive()) return Search(source.id, answered = false, match = null)
+
             val page = try {
                 // A source stuck behind a captcha or down can hang far longer than its search is worth waiting for
-                withTimeoutOrNull(SEARCH_TIMEOUT) { source.getSearchManga(1, title, source.getFilterList()) }
+                withTimeoutOrNull(minOf(SEARCH_TIMEOUT, timeLeft)) {
+                    source.getSearchManga(1, title, source.getFilterList())
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 null
             }
             if (page == null) {
-                failingSources.recordFailure(source.id)
+                // Running out of this manga's time says nothing about the source
+                if (deadline?.hasPassedNow() != true) failingSources.recordFailure(source.id)
                 return Search(source.id, answered = false, match = null)
             }
             failingSources.recordSuccess(source.id)
@@ -213,3 +234,4 @@ private val SEARCH_TIMEOUT = 8.seconds
 // Long enough that most runs search only what's new, short enough that a title a source adds later is still found
 private val SEARCH_MEMORY = 30.days
 private const val FAILURES_BEFORE_SKIPPING = 3
+private val MANGA_TIME_LIMIT = 60.seconds
