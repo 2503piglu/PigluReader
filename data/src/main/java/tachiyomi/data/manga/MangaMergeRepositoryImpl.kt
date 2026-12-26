@@ -8,6 +8,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import tachiyomi.data.Database
 import tachiyomi.domain.manga.model.MergedMangaReference
+import tachiyomi.domain.manga.model.MergedSourceRankStat
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import kotlin.time.Instant
 
@@ -92,6 +93,99 @@ class MangaMergeRepositoryImpl(
 
     override suspend fun clearChapterPick(mergeId: Long, chapterNumber: Double) {
         database.merged_chapter_pickQueries.delete(mergeId = mergeId, chapterNumber = chapterNumber)
+    }
+
+    override suspend fun getRankStats(mergeId: Long): List<MergedSourceRankStat> {
+        return database.merged_source_rankQueries
+            .getByMergeId(mergeId)
+            .awaitAsList()
+            .map {
+                MergedSourceRankStat(
+                    mangaId = it.manga_id,
+                    firstSeenWins = it.first_seen_wins,
+                    races = it.races,
+                    realPageSuccesses = it.real_page_successes,
+                    realPageChecks = it.real_page_checks,
+                    totalFetchMs = it.total_fetch_ms,
+                    fetchCount = it.fetch_count,
+                    consecutiveFailures = it.consecutive_failures,
+                    lastCheckHadOnlyPlaceholders = it.had_only_placeholders,
+                    lastCheckedAt = it.last_checked_at?.let(Instant::fromEpochMilliseconds),
+                    pinned = it.pinned,
+                    manualOrder = it.manual_order,
+                )
+            }
+    }
+
+    override suspend fun recordSourceCheck(
+        mergeId: Long,
+        mangaId: Long,
+        wins: Long,
+        races: Long,
+        hadOnlyPlaceholders: Boolean,
+        fetchDurationMs: Long,
+        checkedAt: Instant,
+    ) {
+        database.merged_source_rankQueries.recordCheckSuccess(
+            mergeId = mergeId,
+            mangaId = mangaId,
+            wins = wins,
+            races = races,
+            hadOnlyPlaceholders = hadOnlyPlaceholders,
+            fetchDurationMs = fetchDurationMs,
+            checkedAt = checkedAt.toEpochMilliseconds(),
+        )
+    }
+
+    override suspend fun creditSourceRace(mergeId: Long, mangaId: Long, wins: Long, races: Long) {
+        database.merged_source_rankQueries.creditRace(mergeId = mergeId, mangaId = mangaId, wins = wins, races = races)
+    }
+
+    override suspend fun recordSourceCheckFailure(mergeId: Long, mangaId: Long, checkedAt: Instant) {
+        database.merged_source_rankQueries.recordCheckFailure(
+            mergeId = mergeId,
+            mangaId = mangaId,
+            checkedAt = checkedAt.toEpochMilliseconds(),
+        )
+    }
+
+    override suspend fun recordPageResult(mergeId: Long, mangaId: Long, success: Boolean) {
+        if (success) {
+            database.merged_source_rankQueries.recordPageSuccess(mergeId = mergeId, mangaId = mangaId)
+        } else {
+            database.merged_source_rankQueries.recordPageFailure(mergeId = mergeId, mangaId = mangaId)
+        }
+    }
+
+    override suspend fun setSourcePinned(mergeId: Long, mangaId: Long, pinned: Boolean) {
+        database.merged_source_rankQueries.setPinned(mergeId = mergeId, mangaId = mangaId, pinned = pinned)
+    }
+
+    override suspend fun setSourceManualOrder(mergeId: Long, mangaId: Long, order: Long?) {
+        database.merged_source_rankQueries.setManualOrder(mergeId = mergeId, mangaId = mangaId, order = order)
+    }
+
+    override suspend fun getChapterRejections(mergeId: Long, chapterNumber: Double): Set<Long> {
+        return database.merged_chapter_rejectionQueries
+            .getByMergeAndChapter(mergeId, chapterNumber)
+            .awaitAsList()
+            .toSet()
+    }
+
+    override suspend fun addChapterRejection(mergeId: Long, chapterNumber: Double, mangaId: Long, rejectedAt: Instant) {
+        database.merged_chapter_rejectionQueries.insert(
+            mergeId = mergeId,
+            chapterNumber = chapterNumber,
+            mangaId = mangaId,
+            rejectedAt = rejectedAt.toEpochMilliseconds(),
+        )
+    }
+
+    override suspend fun clearChapterRejections(mergeId: Long, chapterNumber: Double) {
+        database.merged_chapter_rejectionQueries.clearByMergeAndChapter(
+            mergeId = mergeId,
+            chapterNumber = chapterNumber,
+        )
     }
 
     private fun mapReference(

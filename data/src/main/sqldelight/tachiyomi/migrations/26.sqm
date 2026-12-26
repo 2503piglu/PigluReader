@@ -1,0 +1,22 @@
+import kotlin.Boolean;
+
+CREATE TABLE merged_source_rank(
+    merge_id INTEGER NOT NULL,
+    manga_id INTEGER NOT NULL,
+    first_seen_wins INTEGER NOT NULL DEFAULT 0,
+    races INTEGER NOT NULL DEFAULT 0,
+    real_page_successes INTEGER NOT NULL DEFAULT 0,
+    real_page_checks INTEGER NOT NULL DEFAULT 0,
+    total_fetch_ms INTEGER NOT NULL DEFAULT 0,
+    fetch_count INTEGER NOT NULL DEFAULT 0,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    had_only_placeholders INTEGER AS Boolean NOT NULL DEFAULT 0,
+    last_checked_at INTEGER,
+    pinned INTEGER AS Boolean NOT NULL DEFAULT 0,
+    manual_order INTEGER,
+    PRIMARY KEY(merge_id, manga_id),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);

@@ -1,0 +1,23 @@
+-- PigluReader customization: a linked source the user rejected with "find another source" for one chapter of a
+-- merged manga, so pressing it again moves on instead of offering the same broken copy again.
+CREATE TABLE merged_chapter_rejection(
+    merge_id INTEGER NOT NULL,
+    chapter_number REAL NOT NULL,
+    manga_id INTEGER NOT NULL,
+    rejected_at INTEGER NOT NULL,
+    PRIMARY KEY(merge_id, chapter_number, manga_id),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getByMergeAndChapter:
+SELECT manga_id FROM merged_chapter_rejection WHERE merge_id = :mergeId AND chapter_number = :chapterNumber;
+
+insert:
+INSERT OR REPLACE INTO merged_chapter_rejection(merge_id, chapter_number, manga_id, rejected_at)
+VALUES (:mergeId, :chapterNumber, :mangaId, :rejectedAt);
+
+clearByMergeAndChapter:
+DELETE FROM merged_chapter_rejection WHERE merge_id = :mergeId AND chapter_number = :chapterNumber;

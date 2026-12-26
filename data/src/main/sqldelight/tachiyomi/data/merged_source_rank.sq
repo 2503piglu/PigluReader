@@ -1,0 +1,82 @@
+import kotlin.Boolean;
+
+-- PigluReader customization: how well each of a merged manga's linked sources has done at
+-- surfacing chapters first, with working pages, quickly - so the library updater can check only
+-- the best few (see RankMergedSources / SelectMergedSourcesToCheck) instead of every one.
+CREATE TABLE merged_source_rank(
+    merge_id INTEGER NOT NULL,
+    manga_id INTEGER NOT NULL,
+    first_seen_wins INTEGER NOT NULL DEFAULT 0,
+    races INTEGER NOT NULL DEFAULT 0,
+    real_page_successes INTEGER NOT NULL DEFAULT 0,
+    real_page_checks INTEGER NOT NULL DEFAULT 0,
+    total_fetch_ms INTEGER NOT NULL DEFAULT 0,
+    fetch_count INTEGER NOT NULL DEFAULT 0,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    had_only_placeholders INTEGER AS Boolean NOT NULL DEFAULT 0,
+    last_checked_at INTEGER,
+    pinned INTEGER AS Boolean NOT NULL DEFAULT 0,
+    manual_order INTEGER,
+    PRIMARY KEY(merge_id, manga_id),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getByMergeId:
+SELECT * FROM merged_source_rank WHERE merge_id = :mergeId;
+
+recordCheckSuccess:
+INSERT INTO merged_source_rank(
+    merge_id, manga_id, first_seen_wins, races, had_only_placeholders, total_fetch_ms, fetch_count,
+    consecutive_failures, last_checked_at
+)
+VALUES (:mergeId, :mangaId, :wins, :races, :hadOnlyPlaceholders, :fetchDurationMs, 1, 0, :checkedAt)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET
+    first_seen_wins = first_seen_wins + :wins,
+    races = races + :races,
+    had_only_placeholders = :hadOnlyPlaceholders,
+    total_fetch_ms = total_fetch_ms + :fetchDurationMs,
+    fetch_count = fetch_count + 1,
+    consecutive_failures = 0,
+    last_checked_at = :checkedAt;
+
+recordCheckFailure:
+INSERT INTO merged_source_rank(merge_id, manga_id, consecutive_failures, last_checked_at)
+VALUES (:mergeId, :mangaId, 1, :checkedAt)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET
+    consecutive_failures = consecutive_failures + 1,
+    last_checked_at = :checkedAt;
+
+recordPageSuccess:
+INSERT INTO merged_source_rank(merge_id, manga_id, real_page_successes, real_page_checks, consecutive_failures)
+VALUES (:mergeId, :mangaId, 1, 1, 0)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET
+    real_page_successes = real_page_successes + 1,
+    real_page_checks = real_page_checks + 1,
+    consecutive_failures = 0;
+
+recordPageFailure:
+INSERT INTO merged_source_rank(merge_id, manga_id, real_page_checks, consecutive_failures)
+VALUES (:mergeId, :mangaId, 1, 1)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET
+    real_page_checks = real_page_checks + 1,
+    consecutive_failures = consecutive_failures + 1;
+
+creditRace:
+INSERT INTO merged_source_rank(merge_id, manga_id, first_seen_wins, races)
+VALUES (:mergeId, :mangaId, :wins, :races)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET
+    first_seen_wins = first_seen_wins + :wins,
+    races = races + :races;
+
+setPinned:
+INSERT INTO merged_source_rank(merge_id, manga_id, pinned)
+VALUES (:mergeId, :mangaId, :pinned)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET pinned = :pinned;
+
+setManualOrder:
+INSERT INTO merged_source_rank(merge_id, manga_id, manual_order)
+VALUES (:mergeId, :mangaId, :order)
+ON CONFLICT(merge_id, manga_id) DO UPDATE SET manual_order = :order;

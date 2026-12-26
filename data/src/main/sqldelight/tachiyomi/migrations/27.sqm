@@ -1,0 +1,11 @@
+CREATE TABLE merged_chapter_rejection(
+    merge_id INTEGER NOT NULL,
+    chapter_number REAL NOT NULL,
+    manga_id INTEGER NOT NULL,
+    rejected_at INTEGER NOT NULL,
+    PRIMARY KEY(merge_id, chapter_number, manga_id),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);

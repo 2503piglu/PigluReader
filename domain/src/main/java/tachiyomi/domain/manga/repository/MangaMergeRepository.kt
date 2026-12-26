@@ -1,6 +1,7 @@
 package tachiyomi.domain.manga.repository
 
 import tachiyomi.domain.manga.model.MergedMangaReference
+import tachiyomi.domain.manga.model.MergedSourceRankStat
 import kotlin.time.Instant
 
 interface MangaMergeRepository {
@@ -29,4 +30,45 @@ interface MangaMergeRepository {
 
     /** Forgets the remembered pick, if any, for [mergeId]'s chapter [chapterNumber]. */
     suspend fun clearChapterPick(mergeId: Long, chapterNumber: Double)
+
+    /** How well each of [mergeId]'s linked sources has done, for [tachiyomi.domain.manga.interactor.RankMergedSources]. */
+    suspend fun getRankStats(mergeId: Long): List<MergedSourceRankStat>
+
+    /** Records that [mangaId] was checked, crediting [wins] races it was first for and [races] it took part in. */
+    suspend fun recordSourceCheck(
+        mergeId: Long,
+        mangaId: Long,
+        wins: Long,
+        races: Long,
+        hadOnlyPlaceholders: Boolean,
+        fetchDurationMs: Long,
+        checkedAt: Instant,
+    )
+
+    /**
+     * Credits [mangaId] for [wins] of the [races] it took part in, without marking it as checked - for a source
+     * that already had a chapter number another, just-checked source turned out to also have.
+     */
+    suspend fun creditSourceRace(mergeId: Long, mangaId: Long, wins: Long, races: Long)
+
+    /** Records that checking [mangaId] failed outright, counting against it in the ranking. */
+    suspend fun recordSourceCheckFailure(mergeId: Long, mangaId: Long, checkedAt: Instant)
+
+    /** Records whether [mangaId]'s pages actually loaded, from reading or from "find another source". */
+    suspend fun recordPageResult(mergeId: Long, mangaId: Long, success: Boolean)
+
+    /** Pins or unpins [mangaId] to the top of [mergeId]'s ranking. */
+    suspend fun setSourcePinned(mergeId: Long, mangaId: Long, pinned: Boolean)
+
+    /** Overrides [mangaId]'s place in [mergeId]'s ranking, or clears the override when null. */
+    suspend fun setSourceManualOrder(mergeId: Long, mangaId: Long, order: Long?)
+
+    /** The linked sources already rejected for [mergeId]'s chapter [chapterNumber] by "find another source". */
+    suspend fun getChapterRejections(mergeId: Long, chapterNumber: Double): Set<Long>
+
+    /** Remembers that [mangaId]'s copy of [mergeId]'s chapter [chapterNumber] was rejected, and counts against it. */
+    suspend fun addChapterRejection(mergeId: Long, chapterNumber: Double, mangaId: Long, rejectedAt: Instant)
+
+    /** Forgets every rejection for [mergeId]'s chapter [chapterNumber], so "find another source" can start over. */
+    suspend fun clearChapterRejections(mergeId: Long, chapterNumber: Double)
 }
