@@ -269,8 +269,12 @@ class ExtensionManager(
      *
      * @param extension The extension to be installed.
      * @param installPrivately Whether to install it into the app's own storage, with no system prompt.
+     *
+     * PigluReader customization: defaults to `true`. A system install needs confirming every
+     * time (Play Protect blocks this app from installing others silently), where a private
+     * install needs none, so that's the one to prefer unless the caller has a reason not to.
      */
-    fun installExtension(extension: Extension.Available, installPrivately: Boolean = false): Flow<InstallStep> {
+    fun installExtension(extension: Extension.Available, installPrivately: Boolean = true): Flow<InstallStep> {
         return installer.downloadAndInstall(extension, installPrivately)
     }
 
@@ -280,10 +284,15 @@ class ExtensionManager(
      * unsubscribed before its completion.
      *
      * @param extension The extension to be updated.
+     *
+     * PigluReader customization: always installs privately, even when [extension] is currently
+     * a system install, so every update needs no confirmation. [ExtensionLoader] already loads
+     * whichever of a system copy and a private copy is newer, so the system copy is simply left
+     * behind, unused, until it's uninstalled.
      */
     fun updateExtension(extension: Extension.Installed): Flow<InstallStep> {
         val update = extension.findUpdate(availableExtensionListFlow.value) ?: return emptyFlow()
-        return installer.downloadAndInstall(update, installPrivately = !extension.isShared)
+        return installer.downloadAndInstall(update, installPrivately = true)
     }
 
     fun cancelInstallUpdateExtension(extension: Extension) {

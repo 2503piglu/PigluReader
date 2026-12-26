@@ -189,15 +189,19 @@ class ExtensionInstaller(
      * Starts an intent to uninstall the extension by the given package name.
      *
      * @param pkgName The package name of the extension to uninstall
+     *
+     * PigluReader customization: an update now always installs privately, so a package updated
+     * after a system install can have both a system copy and a newer private copy. Both are
+     * removed, not just whichever one [ExtensionLoader] currently loads.
      */
     fun uninstallApk(pkgName: String) {
+        ExtensionLoader.uninstallPrivateExtension(context, pkgName)
         if (context.isPackageInstalled(pkgName)) {
             @Suppress("DEPRECATION")
             val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE, "package:$pkgName".toUri())
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivityOrToast(intent)
         } else {
-            ExtensionLoader.uninstallPrivateExtension(context, pkgName)
             ExtensionInstallReceiver.notifyRemoved(context, pkgName)
         }
     }
