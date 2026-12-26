@@ -698,10 +698,14 @@ class MangaViewModel(
     }
 
     fun showChapterSourceDialog(item: ChapterList.Item) {
-        if (item.sourceOptions.size <= 1) return
         viewModelScope.launch {
             val pickedMangaId = mangaMergeRepository.getChapterPicks(mangaId)[item.chapter.chapterNumber]
-            dialog.value = Dialog.ChapterSource(item.chapter.chapterNumber, item.sourceOptions, pickedMangaId)
+            dialog.value = Dialog.ChapterSource(
+                item.chapter.chapterNumber,
+                item.sourceOptions,
+                pickedMangaId,
+                item.chapter.mangaId,
+            )
         }
     }
 
@@ -1309,6 +1313,7 @@ class MangaViewModel(
             val chapterNumber: Double,
             val options: List<ChapterSourceOption>,
             val pickedMangaId: Long?,
+            val shownMangaId: Long,
         ) : Dialog
         data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
         data object RemoveFromLibrary : Dialog

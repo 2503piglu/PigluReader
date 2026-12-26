@@ -314,7 +314,7 @@ fun MangaScreen(
                 onFindAnotherSource = {
                     viewModel.findAnotherSourceForChapter(
                         dialog.chapterNumber,
-                        dialog.pickedMangaId ?: dialog.options.first().mangaId,
+                        dialog.pickedMangaId ?: dialog.shownMangaId,
                     )
                 },
             )

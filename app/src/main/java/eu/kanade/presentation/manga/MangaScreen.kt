@@ -66,6 +66,7 @@ import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.TwoPanelBox
@@ -803,7 +804,7 @@ private fun LazyListScope.sharedChapterItems(
                     chapterSwipeStartAction = chapterSwipeStartAction,
                     chapterSwipeEndAction = chapterSwipeEndAction,
                     onLongClick = {
-                        if (item.sourceOptions.size > 1) {
+                        if (manga.source == MERGED_SOURCE_ID) {
                             onChooseChapterSource(item)
                         } else {
                             onChapterSelected(item, !item.selected, true)
