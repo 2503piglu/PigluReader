@@ -65,6 +65,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Let "Auto-merge for latest updates" also search for a merged manga under the names it has on its other sources, so more of the same manga are found under a different name
 - Make later runs of "Auto-merge for latest updates" much quicker: sources already searched for a manga in the last 30 days are skipped, so only new manga and newly added sources are searched. "Auto-merge this manga" still searches every source
 - Make "Auto-merge for latest updates" faster by searching more sources at once and giving up sooner on sources that are slow or down
+- Speed up library updates for merged manga by checking only its top-ranked sources each time, instead of every linked source. The rest are checked about once a week, spread over several days, so nothing stops being watched. If every top source is failing, all linked sources are checked at once to recover. No chapter is ever hidden or dropped, and no linked source is ever removed on its own
 - Download the page being read first in online chapters ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))
 - Load ahead only in the chapter being read so it loads sooner, and download an adjacent chapter's pages only near it ([@AntsyLich](https://github.com/AntsyLich))
 - Scroll smoothly with the mouse wheel in long strip, instead of jumping with each notch ([@AntsyLich](https://github.com/AntsyLich))
