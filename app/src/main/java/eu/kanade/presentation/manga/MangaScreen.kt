@@ -332,12 +332,15 @@ private fun MangaScreenSmallImpl(
         },
         bottomBar = {
             SharedMangaBottomActionMenu(
+                manga = state.manga,
                 selected = state.selectedChapters,
                 onMultiBookmarkClicked = onMultiBookmarkClicked,
                 onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
                 onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
                 onDownloadChapter = onDownloadChapter,
                 onMultiDeleteClicked = onMultiDeleteClicked,
+                onChooseChapterSource = onChooseChapterSource,
+                onAllChapterSelected = onAllChapterSelected,
                 fillFraction = 1f,
             )
         },
@@ -457,7 +460,6 @@ private fun MangaScreenSmallImpl(
                         downloadProgressProvider = downloadProgressProvider,
                         onChapterSelected = onChapterSelected,
                         onChapterSwipe = onChapterSwipe,
-                        onChooseChapterSource = onChooseChapterSource,
                     )
                 }
             }
@@ -568,12 +570,15 @@ fun MangaScreenLargeImpl(
             // Aligned by its own modifier: a wrapper would always be laid out, and the scaffold then drops the
             // navigation bar inset under the FAB
             SharedMangaBottomActionMenu(
+                manga = state.manga,
                 selected = state.selectedChapters,
                 onMultiBookmarkClicked = onMultiBookmarkClicked,
                 onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
                 onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
                 onDownloadChapter = onDownloadChapter,
                 onMultiDeleteClicked = onMultiDeleteClicked,
+                onChooseChapterSource = onChooseChapterSource,
+                onAllChapterSelected = onAllChapterSelected,
                 fillFraction = 0.5f,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -691,7 +696,6 @@ fun MangaScreenLargeImpl(
                                 downloadProgressProvider = downloadProgressProvider,
                                 onChapterSelected = onChapterSelected,
                                 onChapterSwipe = onChapterSwipe,
-                                onChooseChapterSource = onChooseChapterSource,
                             )
                         }
                     }
@@ -703,12 +707,15 @@ fun MangaScreenLargeImpl(
 
 @Composable
 private fun SharedMangaBottomActionMenu(
+    manga: Manga,
     selected: List<ChapterList.Item>,
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
+    onChooseChapterSource: (ChapterList.Item) -> Unit,
+    onAllChapterSelected: (Boolean) -> Unit,
     fillFraction: Float,
     modifier: Modifier = Modifier,
 ) {
@@ -740,6 +747,10 @@ private fun SharedMangaBottomActionMenu(
         }.takeIf {
             selected.fastAny { it.downloadState == Download.State.DOWNLOADED }
         },
+        onFindAnotherSourceClicked = {
+            onChooseChapterSource(selected[0])
+            onAllChapterSelected(false)
+        }.takeIf { manga.source == MERGED_SOURCE_ID && selected.size == 1 },
     )
 }
 
@@ -754,7 +765,6 @@ private fun LazyListScope.sharedChapterItems(
     downloadProgressProvider: (chapterId: Long) -> Int,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
-    onChooseChapterSource: (ChapterList.Item) -> Unit,
 ) {
     items(
         items = chapters,
@@ -804,11 +814,7 @@ private fun LazyListScope.sharedChapterItems(
                     chapterSwipeStartAction = chapterSwipeStartAction,
                     chapterSwipeEndAction = chapterSwipeEndAction,
                     onLongClick = {
-                        if (manga.source == MERGED_SOURCE_ID) {
-                            onChooseChapterSource(item)
-                        } else {
-                            onChapterSelected(item, !item.selected, true)
-                        }
+                        onChapterSelected(item, !item.selected, true)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onClick = {
