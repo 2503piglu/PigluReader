@@ -996,11 +996,17 @@ class MangaViewModel(
         toggleAllSelection(false)
         if (chapters.isEmpty()) return
         viewModelScope.launch {
+            val manga = successState?.manga
+            val chaptersToMark = if (manga?.source == MERGED_SOURCE_ID) {
+                expandToAllMergedCopies(chapters)
+            } else {
+                chapters
+            }
             // The read state is written even if the screen closes, the tracking prompt isn't
             appScope.launch {
                 val _ = setReadStatus.await(
                     read = read,
-                    chapters = chapters.toTypedArray(),
+                    chapters = chaptersToMark.toTypedArray(),
                 )
             }.join()
 
@@ -1078,6 +1084,16 @@ class MangaViewModel(
             val childManga = getManga.await(childMangaId) ?: return@forEach
             action(childManga, childChapters)
         }
+    }
+
+    /**
+     * Every linked source's copy of [chapters]' chapter numbers, so a mark (read, unread) applied to the shown
+     * copies also lands on every other copy - [GetMergedChaptersByMangaId.dedupe] keeps a read mark from any
+     * copy, so marking just the shown one unread wouldn't stick while another copy is still marked read.
+     */
+    private suspend fun expandToAllMergedCopies(chapters: List<Chapter>): List<Chapter> {
+        val allCopies = getMergedChaptersByMangaId.subscribeAllCopies(mangaId).first()
+        return getMergedChaptersByMangaId.copiesMatching(allCopies, chapters)
     }
 
     /**

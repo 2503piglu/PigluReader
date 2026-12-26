@@ -129,4 +129,32 @@ class GetMergedChaptersByMangaIdTest {
 
         result shouldBe listOf(chapter2B, chapter1)
     }
+
+    @Test
+    fun `copiesMatching returns every linked copy of the given chapter numbers`() {
+        val chapter1A = chapter(id = 1, mangaId = 10, chapterNumber = 1.0)
+        val chapter1B = chapter(id = 2, mangaId = 20, chapterNumber = 1.0)
+        val chapter2A = chapter(id = 3, mangaId = 10, chapterNumber = 2.0)
+        val chapter2B = chapter(id = 4, mangaId = 20, chapterNumber = 2.0)
+
+        val result = interactor.copiesMatching(
+            allCopies = listOf(chapter1A, chapter1B, chapter2A, chapter2B),
+            chapters = listOf(chapter1A),
+        )
+
+        result shouldBe listOf(chapter1A, chapter1B)
+    }
+
+    @Test
+    fun `copiesMatching returns nothing for a chapter number with no copies`() {
+        val chapter1A = chapter(id = 1, mangaId = 10, chapterNumber = 1.0)
+        val unrelated = chapter(id = 2, mangaId = 20, chapterNumber = 2.0, name = "unrelated")
+
+        val result = interactor.copiesMatching(
+            allCopies = listOf(unrelated),
+            chapters = listOf(chapter1A),
+        )
+
+        result shouldBe emptyList()
+    }
 }

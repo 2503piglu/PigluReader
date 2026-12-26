@@ -57,6 +57,17 @@ class GetMergedChaptersByMangaId(
             .sortedByDescending { it.chapterNumber }
     }
 
+    /**
+     * Every one of [allCopies] whose chapter number matches one of [chapters], so a mark (read, unread, ...)
+     * applied only to the copies [chapters] shown can be applied to every linked copy of the same chapter
+     * number instead - needed because [dedupe] keeps a read mark from any copy, so marking only the shown copy
+     * unread would not stick while another copy is still marked read.
+     */
+    fun copiesMatching(allCopies: List<Chapter>, chapters: List<Chapter>): List<Chapter> {
+        val chapterNumbers = chapters.map { it.chapterNumber }.toSet()
+        return allCopies.filter { it.chapterNumber in chapterNumbers }
+    }
+
     private fun List<Chapter>.pick(preferredIds: Set<Long>, pickedMangaId: Long?): Chapter {
         val winner = pickedMangaId?.let { id -> find { it.mangaId == id } } ?: run {
             val realCopies = filterNot { it.isPlaceholder }.ifEmpty { this }
