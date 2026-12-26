@@ -45,6 +45,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Show the total chapter count of completed or cancelled series on MangaBaka ([@AntsyLich](https://github.com/AntsyLich)) ([#4229](https://github.com/mihonapp/mihon/pull/4229))
 - Support MangaBaka default status preference ("Plan To Read" or "Considering") ([@MajorTanya](https://github.com/MajorTanya)) ([#4434](https://github.com/mihonapp/mihon/pull/4434))
 - Long-press a merged manga chapter that has more than one linked source's copy to pick which one to use. Your pick is remembered and used everywhere: the chapter list, the reader, downloads and the next chapter
+- Add "Find another source" to the reader and to a merged manga chapter's long-press menu, to switch a broken or missing chapter to another linked source. Opens the next best source, checking its pages load before switching; press again to try another, and nothing is retried twice. If every linked source is tried and none works, search your other sources for a copy
+- Show each merged manga's linked sources ranked on its page, from the top menu, with a short reason for each one's place. Pin a source to keep it on top, or move one up by hand
 
 ### Changed
 - Ask you to confirm every extension installed or updated as a separate app, instead of installing it silently, so Google Play Protect stops blocking PigluReader updates. Extensions installed inside PigluReader, as "Install all extensions" does, still install without asking

@@ -74,6 +74,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.data.cache.ChapterCache
+import mihon.domain.manga.interactor.FindAnotherChapterSource
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -118,6 +119,7 @@ class ReaderViewModel(
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val mangaMergeRepository: MangaMergeRepository,
     private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
+    private val findAnotherChapterSource: FindAnotherChapterSource,
     private val upsertHistory: UpsertHistory,
     private val updateChapter: UpdateChapter,
     private val setMangaViewerFlags: SetMangaViewerFlags,
@@ -412,6 +414,7 @@ class ReaderViewModel(
                 mergedEntry = entry
                 linkedManga = getLinkedManga(manga, entry)
                 linkedSources = linkedManga.mapValues { (_, linked) -> sourceManager.getOrStub(linked.source) }
+                mutableState.update { it.copy(mergedEntryId = entry?.id) }
 
                 loader = ChapterLoader(
                     context,
@@ -492,6 +495,46 @@ class ReaderViewModel(
                     throw e
                 }
                 logcat(LogPriority.ERROR, e)
+            }
+        }
+    }
+
+    /**
+     * PigluReader customization: "find another source" for the chapter currently open, trying the next-best
+     * ranked linked source (then the user's other enabled sources) and proving its pages load before switching,
+     * keeping the current page position.
+     */
+    fun findAnotherSourceForCurrentChapter() {
+        val mergeId = mergedEntry?.id ?: return
+        val current = state.value.viewerChapters?.currChapter ?: return
+        val currentPageIndex = (state.value.currentPage - 1).coerceAtLeast(0)
+        viewModelScope.launch(Dispatchers.IO) {
+            when (
+                val result = findAnotherChapterSource.await(
+                    mergeId = mergeId,
+                    chapterNumber = current.chapter.chapterNumber,
+                    currentMangaId = current.chapter.mangaId,
+                )
+            ) {
+                is FindAnotherChapterSource.Result.Switched -> {
+                    val newChapter = ReaderChapter(result.chapter).apply { requestedPage = currentPageIndex }
+                    val index = chapterList.indexOf(current)
+                    if (index >= 0) {
+                        chapterList = chapterList.toMutableList().also { it[index] = newChapter }
+                    }
+                    chapterId = newChapter.chapter.id
+                    val sourceName = getManga.await(result.mangaId)?.let { sourceManager.getOrStub(it.source).name }
+                        .orEmpty()
+                    try {
+                        loadChapter(loader ?: return@launch, newChapter)
+                        eventChannel.send(Event.FoundAnotherSource(sourceName))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        logcat(LogPriority.ERROR, e)
+                    }
+                }
+                FindAnotherChapterSource.Result.NoneLeft -> eventChannel.send(Event.NoOtherSourceLeft)
             }
         }
     }
@@ -1156,6 +1199,7 @@ class ReaderViewModel(
         val currentPage: Int = -1,
         val dialog: Dialog? = null,
         val menuVisible: Boolean = false,
+        val mergedEntryId: Long? = null,
     ) {
         val currentChapter: ReaderChapter?
             get() = viewerChapters?.currChapter
@@ -1180,6 +1224,9 @@ class ReaderViewModel(
         data class SavedImage(val result: SaveImageResult) : Event
         data class ShareImage(val uri: Uri, val page: ReaderPage) : Event
         data class CopyImage(val uri: Uri) : Event
+
+        data class FoundAnotherSource(val sourceName: String) : Event
+        data object NoOtherSourceLeft : Event
     }
 }
 

@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
+import mihon.domain.manga.interactor.FindAnotherChapterSource
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -90,6 +91,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -103,9 +105,11 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
+import tachiyomi.domain.manga.interactor.RankMergedSources
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.manga.model.MergedSourceRankStat
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.model.MERGED_SOURCE_ID
@@ -153,6 +157,9 @@ class MangaViewModel(
     private val refreshTracks: RefreshTracks,
     private val coverCache: CoverCache,
     private val mangaMergeRepository: MangaMergeRepository,
+    private val findAnotherChapterSource: FindAnotherChapterSource,
+    private val rankMergedSources: RankMergedSources,
+    private val getChaptersByMangaId: GetChaptersByMangaId,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -719,6 +726,98 @@ class MangaViewModel(
     }
 
     /**
+     * PigluReader customization: tries the next-best ranked linked source for [item]'s chapter, then the user's
+     * other enabled sources once every linked one has been tried, proving its pages load before switching.
+     */
+    fun findAnotherSourceForChapter(chapterNumber: Double, currentMangaId: Long) {
+        viewModelScope.launch {
+            when (
+                val result = findAnotherChapterSource.await(
+                    mergeId = mangaId,
+                    chapterNumber = chapterNumber,
+                    currentMangaId = currentMangaId,
+                )
+            ) {
+                is FindAnotherChapterSource.Result.Switched -> {
+                    dismissDialog()
+                    chapterPickRefresh.update { it + 1 }
+                    val sourceName = getManga.await(result.mangaId)
+                        ?.let { sourceManager.getOrStub(it.source).getNameForMangaInfo(sourcePreferences) }
+                        .orEmpty()
+                    snackbarHostState.showSnackbar(
+                        context.stringResource(MR.strings.find_another_source_switched, sourceName),
+                    )
+                }
+                FindAnotherChapterSource.Result.NoneLeft -> {
+                    val snackbarResult = snackbarHostState.showSnackbar(
+                        message = context.stringResource(MR.strings.find_another_source_none_left),
+                        actionLabel = context.stringResource(MR.strings.action_start_over),
+                    )
+                    if (snackbarResult == SnackbarResult.ActionPerformed) {
+                        findAnotherChapterSource.startOver(mangaId, chapterNumber)
+                        findAnotherSourceForChapter(chapterNumber, currentMangaId)
+                    }
+                }
+            }
+        }
+    }
+
+    /** PigluReader customization: the merged manga's linked sources, ranked, for the "source ranking" dialog. */
+    fun showSourceRankingDialog() {
+        viewModelScope.launch {
+            dialog.value = Dialog.SourceRanking(buildRankedSourceInfo())
+        }
+    }
+
+    private suspend fun buildRankedSourceInfo(): List<RankedSourceInfo> {
+        val references = mangaMergeRepository.getMangaIdsByMergeId(mangaId)
+        val stats = mangaMergeRepository.getRankStats(mangaId).associateBy { it.mangaId }
+        val mangaById = references.mapNotNull { id -> getManga.await(id)?.let { id to it } }.toMap()
+        val chaptersByManga = references.associateWith { getChaptersByMangaId.await(it) }
+        val ranked = rankMergedSources.await(
+            references.mapNotNull { id ->
+                if (id !in mangaById) return@mapNotNull null
+                val known = chaptersByManga[id].orEmpty()
+                RankMergedSources.Candidate(
+                    mangaId = id,
+                    stat = stats[id] ?: MergedSourceRankStat(mangaId = id),
+                    latestChapterNumber = known.filter { it.isRecognizedNumber }.maxOfOrNull { it.chapterNumber },
+                    latestChapterDate = known.mapNotNull { it.dateUpload }.maxOrNull(),
+                )
+            },
+        )
+        return ranked.mapNotNull { rank ->
+            val manga = mangaById[rank.mangaId] ?: return@mapNotNull null
+            RankedSourceInfo(
+                mangaId = rank.mangaId,
+                sourceName = sourceManager.getOrStub(manga.source).getNameForMangaInfo(sourcePreferences),
+                reason = rank.reason,
+                pinned = stats[rank.mangaId]?.pinned == true,
+            )
+        }
+    }
+
+    fun toggleSourcePinned(mangaId: Long, pinned: Boolean) {
+        viewModelScope.launch {
+            mangaMergeRepository.setSourcePinned(this@MangaViewModel.mangaId, mangaId, pinned)
+            dialog.value = Dialog.SourceRanking(buildRankedSourceInfo())
+        }
+    }
+
+    /** Moves [mangaId] one place up the ranking by giving it a manual order ahead of the source currently there. */
+    fun moveSourceUp(mangaId: Long) {
+        viewModelScope.launch {
+            val current = (dialog.value as? Dialog.SourceRanking)?.sources.orEmpty()
+            val index = current.indexOfFirst { it.mangaId == mangaId }
+            if (index <= 0) return@launch
+            val aboveId = current[index - 1].mangaId
+            mangaMergeRepository.setSourceManualOrder(this@MangaViewModel.mangaId, mangaId, index.toLong() - 1)
+            mangaMergeRepository.setSourceManualOrder(this@MangaViewModel.mangaId, aboveId, index.toLong())
+            dialog.value = Dialog.SourceRanking(buildRankedSourceInfo())
+        }
+    }
+
+    /**
      * @throws IllegalStateException if the swipe action is [LibraryPreferences.ChapterSwipeAction.Disabled]
      */
     fun chapterSwipe(chapterItem: ChapterList.Item, swipeAction: LibraryPreferences.ChapterSwipeAction) {
@@ -1211,6 +1310,7 @@ class MangaViewModel(
             val options: List<ChapterSourceOption>,
             val pickedMangaId: Long?,
         ) : Dialog
+        data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
         data object FullCover : Dialog
@@ -1379,4 +1479,13 @@ data class ChapterSourceOption(
     val mangaId: Long,
     val mangaTitle: String,
     val sourceName: String,
+)
+
+/** PigluReader customization: a linked source's rank, for the "source ranking" dialog. */
+@Immutable
+data class RankedSourceInfo(
+    val mangaId: Long,
+    val sourceName: String,
+    val reason: RankMergedSources.Reason,
+    val pinned: Boolean,
 )

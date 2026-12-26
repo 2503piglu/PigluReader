@@ -29,6 +29,7 @@ fun ChapterSourceDialog(
     onDismissRequest: () -> Unit,
     onChoose: (mangaId: Long) -> Unit,
     onUseAutomatic: () -> Unit,
+    onFindAnotherSource: () -> Unit,
 ) {
     var selection by remember(pickedMangaId) { mutableStateOf(pickedMangaId) }
 
@@ -58,8 +59,13 @@ fun ChapterSourceDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_cancel))
+            Row {
+                TextButton(onClick = onFindAnotherSource) {
+                    Text(text = stringResource(MR.strings.action_find_another_source))
+                }
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
             }
         },
         confirmButton = {

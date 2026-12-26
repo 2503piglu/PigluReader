@@ -113,6 +113,7 @@ fun MangaScreen(
     onMigrateClicked: (() -> Unit)?,
     onMergeClicked: (() -> Unit)?,
     onAutoMergeClicked: (() -> Unit)?,
+    onSourceRankingClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
 
     // For bottom action menu
@@ -166,6 +167,7 @@ fun MangaScreen(
             onMigrateClicked = onMigrateClicked,
             onMergeClicked = onMergeClicked,
             onAutoMergeClicked = onAutoMergeClicked,
+            onSourceRankingClicked = onSourceRankingClicked,
             onEditNotesClicked = onEditNotesClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
@@ -206,6 +208,7 @@ fun MangaScreen(
             onMigrateClicked = onMigrateClicked,
             onMergeClicked = onMergeClicked,
             onAutoMergeClicked = onAutoMergeClicked,
+            onSourceRankingClicked = onSourceRankingClicked,
             onEditNotesClicked = onEditNotesClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
@@ -256,6 +259,7 @@ private fun MangaScreenSmallImpl(
     onMigrateClicked: (() -> Unit)?,
     onMergeClicked: (() -> Unit)?,
     onAutoMergeClicked: (() -> Unit)?,
+    onSourceRankingClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
 
     // For bottom action menu
@@ -315,6 +319,7 @@ private fun MangaScreenSmallImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickMerge = onMergeClicked,
                 onClickAutoMerge = onAutoMergeClicked,
+                onClickSourceRanking = onSourceRankingClicked,
                 onClickEditNotes = onEditNotesClicked,
                 actionModeCounter = state.selectedChapters.size,
                 onCancelActionMode = { onAllChapterSelected(false) },
@@ -495,6 +500,7 @@ fun MangaScreenLargeImpl(
     onMigrateClicked: (() -> Unit)?,
     onMergeClicked: (() -> Unit)?,
     onAutoMergeClicked: (() -> Unit)?,
+    onSourceRankingClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
 
     // For bottom action menu
@@ -547,6 +553,7 @@ fun MangaScreenLargeImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickMerge = onMergeClicked,
                 onClickAutoMerge = onAutoMergeClicked,
+                onClickSourceRanking = onSourceRankingClicked,
                 onClickEditNotes = onEditNotesClicked,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 actionModeCounter = state.selectedChapters.size,

@@ -442,6 +442,14 @@ class ReaderActivity : BaseActivity() {
                     is ReaderViewModel.Event.SetCoverResult -> {
                         onSetAsCoverResult(event.result)
                     }
+                    is ReaderViewModel.Event.FoundAnotherSource -> {
+                        applicationContext.toast(
+                            stringResource(MR.strings.find_another_source_switched, event.sourceName),
+                        )
+                    }
+                    ReaderViewModel.Event.NoOtherSourceLeft -> {
+                        applicationContext.toast(stringResource(MR.strings.find_another_source_none_left))
+                    }
                 }
             }
             .launchIn(lifecycleScope)
@@ -701,6 +709,7 @@ class ReaderActivity : BaseActivity() {
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
             onShare = ::shareChapter.takeIf { isHttpSource },
+            onFindAnotherSource = viewModel::findAnotherSourceForCurrentChapter.takeIf { state.mergedEntryId != null },
 
             chapterNavigatorType = if (!verticalNavigator) {
                 if (readingMode == ReadingMode.RIGHT_TO_LEFT) {

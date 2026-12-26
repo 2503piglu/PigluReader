@@ -29,6 +29,7 @@ import eu.kanade.presentation.manga.MangaScreen
 import eu.kanade.presentation.manga.components.ChapterSourceDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
+import eu.kanade.presentation.manga.components.MergedSourceRankingDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
@@ -68,6 +69,7 @@ import mihon.presentation.core.util.isTabletUi
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 
@@ -175,6 +177,9 @@ fun MangaScreen(
         }.takeIf { successState.manga.favorite },
         onAutoMergeClicked = viewModel::autoMerge.takeIf {
             successState.manga.favorite && !successState.source.isLocalOrStub()
+        },
+        onSourceRankingClicked = viewModel::showSourceRankingDialog.takeIf {
+            successState.manga.source == MERGED_SOURCE_ID
         },
         onEditNotesClicked = { navigator.push(MangaNotesRoute(mangaId = successState.manga.id)) },
         onMultiBookmarkClicked = viewModel::bookmarkChapters,
@@ -306,6 +311,20 @@ fun MangaScreen(
                 onDismissRequest = onDismissRequest,
                 onChoose = { viewModel.chooseChapterSource(dialog.chapterNumber, it) },
                 onUseAutomatic = { viewModel.useAutomaticChapterSource(dialog.chapterNumber) },
+                onFindAnotherSource = {
+                    viewModel.findAnotherSourceForChapter(
+                        dialog.chapterNumber,
+                        dialog.pickedMangaId ?: dialog.options.first().mangaId,
+                    )
+                },
+            )
+        }
+        is MangaViewModel.Dialog.SourceRanking -> {
+            MergedSourceRankingDialog(
+                sources = dialog.sources,
+                onDismissRequest = onDismissRequest,
+                onTogglePinned = viewModel::toggleSourcePinned,
+                onMoveUp = viewModel::moveSourceUp,
             )
         }
         is MangaViewModel.Dialog.SetFetchInterval -> {
