@@ -75,6 +75,25 @@ class MangaMergeRepositoryImpl(
         }
     }
 
+    override suspend fun getChapterPicks(mergeId: Long): Map<Double, Long> {
+        return database.merged_chapter_pickQueries
+            .getPicksByMergeId(mergeId)
+            .awaitAsList()
+            .associate { it.chapter_number to it.manga_id }
+    }
+
+    override suspend fun setChapterPick(mergeId: Long, chapterNumber: Double, mangaId: Long) {
+        database.merged_chapter_pickQueries.upsert(
+            mergeId = mergeId,
+            chapterNumber = chapterNumber,
+            mangaId = mangaId,
+        )
+    }
+
+    override suspend fun clearChapterPick(mergeId: Long, chapterNumber: Double) {
+        database.merged_chapter_pickQueries.delete(mergeId = mergeId, chapterNumber = chapterNumber)
+    }
+
     private fun mapReference(
         id: Long,
         mergeId: Long,

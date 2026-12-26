@@ -1,0 +1,23 @@
+-- PigluReader customization: a user's explicit choice of which linked source's copy of a merged
+-- manga's chapter to use when more than one exists, remembered so the chapter list, reader,
+-- downloads and next chapter never disagree about which copy a chapter number means.
+CREATE TABLE merged_chapter_pick(
+    merge_id INTEGER NOT NULL,
+    chapter_number REAL NOT NULL,
+    manga_id INTEGER NOT NULL,
+    PRIMARY KEY(merge_id, chapter_number),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getPicksByMergeId:
+SELECT chapter_number, manga_id FROM merged_chapter_pick WHERE merge_id = :mergeId;
+
+upsert:
+INSERT OR REPLACE INTO merged_chapter_pick(merge_id, chapter_number, manga_id)
+VALUES (:mergeId, :chapterNumber, :mangaId);
+
+delete:
+DELETE FROM merged_chapter_pick WHERE merge_id = :mergeId AND chapter_number = :chapterNumber;

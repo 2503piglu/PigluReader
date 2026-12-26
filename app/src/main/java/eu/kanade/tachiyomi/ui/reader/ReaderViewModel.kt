@@ -308,8 +308,9 @@ class ReaderViewModel(
     }
 
     /**
-     * One copy of each of [entry]'s chapters across its linked sources: the opened one for its chapter, else a
-     * downloaded one, so reading on doesn't switch to another source's copy of a chapter already on the device.
+     * One copy of each of [entry]'s chapters across its linked sources: the opened one for its chapter, else the
+     * same choice as the chapter list — a downloaded copy, the user's remembered pick, or whichever the
+     * placeholder rules settle on — so reading on doesn't disagree with what was shown there.
      */
     private suspend fun getMergedReadingCopies(entry: Manga): List<Chapter> {
         val allCopies = getMergedChaptersByMangaId.subscribeAllCopies(entry.id).first()
@@ -318,7 +319,13 @@ class ReaderViewModel(
         val downloadedCopyIds = allCopies
             .filter { it.chapterNumber != openedChapter.chapterNumber && isDownloaded(it) }
             .map { it.id }
-        return getMergedChaptersByMangaId.dedupe(allCopies, downloadedCopyIds.toSet() + openedChapter.id)
+        val picks = mangaMergeRepository.getChapterPicks(entry.id) +
+            (openedChapter.chapterNumber to openedChapter.mangaId)
+        return getMergedChaptersByMangaId.dedupe(
+            allCopies,
+            preferredIds = downloadedCopyIds.toSet() + openedChapter.id,
+            pickedMangaIds = picks,
+        )
     }
 
     private fun isDownloaded(chapter: Chapter): Boolean {

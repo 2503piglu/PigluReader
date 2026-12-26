@@ -98,6 +98,8 @@
     <string name="action_auto_merge_manga">Auto-merge this manga</string>
     <string name="auto_merge_manga_started">Searching your other sources for this manga. The notification shows what it links</string>
     <string name="chapter_no_content_yet">No content yet</string>
+    <string name="choose_chapter_source_title">Choose chapter source</string>
+    <string name="chapter_source_automatic">Automatic (best available)</string>
     <string name="pref_repair_read_progress">Repair read progress</string>
     <string name="pref_repair_read_progress_summary">Marks chapters read or unread again from your downloads and reading history. Shows the changes first</string>
     <string name="repair_read_progress_checking">Checking your library…</string>

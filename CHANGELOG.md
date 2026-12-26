@@ -44,6 +44,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Add predictive back animations based on AOSP ([@AntsyLich](https://github.com/AntsyLich))
 - Show the total chapter count of completed or cancelled series on MangaBaka ([@AntsyLich](https://github.com/AntsyLich)) ([#4229](https://github.com/mihonapp/mihon/pull/4229))
 - Support MangaBaka default status preference ("Plan To Read" or "Considering") ([@MajorTanya](https://github.com/MajorTanya)) ([#4434](https://github.com/mihonapp/mihon/pull/4434))
+- Long-press a merged manga chapter that has more than one linked source's copy to pick which one to use. Your pick is remembered and used everywhere: the chapter list, the reader, downloads and the next chapter
 
 ### Changed
 - Ask you to confirm every extension installed or updated as a separate app, instead of installing it silently, so Google Play Protect stops blocking PigluReader updates. Extensions installed inside PigluReader, as "Install all extensions" does, still install without asking

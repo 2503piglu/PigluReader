@@ -202,6 +202,10 @@ class MangaViewModel(
 
     private val downloadStates = MutableStateFlow(emptyMap<Long, Download.State>())
 
+    // Bumped to force the merged chapter list to re-run its pick, since picking a chapter source
+    // changes no chapter row and so would otherwise never retrigger the chapters flow.
+    private val chapterPickRefresh = MutableStateFlow(0)
+
     // Progress ticks often, so only the download indicators that read it recompose instead of every tick rebuilding
     // the chapter list
     private val downloadProgress = mutableStateMapOf<Long, Int>()
@@ -233,7 +237,8 @@ class MangaViewModel(
             .distinctUntilChanged(),
         downloadCache.changes.pausedWhileUnsubscribed(),
         downloadManager.queueState.pausedWhileUnsubscribed(),
-    ) { (manga, chapters), _, _ ->
+        chapterPickRefresh,
+    ) { (manga, chapters), _, _, _ ->
         val source = sourceManager.getOrStub(manga.source)
         MangaAndChapters(
             manga = manga,
@@ -627,9 +632,15 @@ class MangaViewModel(
             manga.source == MERGED_SOURCE_ID -> getMergedDownloadedChapterIds(this)
             else -> downloadManager.getDownloadedChapterIds(this, manga)
         }
+        val sourceOptionsByNumber = if (manga.source == MERGED_SOURCE_ID) {
+            buildChapterSourceOptions(this)
+        } else {
+            emptyMap()
+        }
         val chapters = if (manga.source == MERGED_SOURCE_ID) {
             val copiesToShow = downloadedChapterIds + queuedDownloads.keys
-            getMergedChaptersByMangaId.dedupe(this, preferredIds = copiesToShow)
+            val picks = mangaMergeRepository.getChapterPicks(manga.id)
+            getMergedChaptersByMangaId.dedupe(this, preferredIds = copiesToShow, pickedMangaIds = picks)
         } else {
             this
         }
@@ -645,6 +656,7 @@ class MangaViewModel(
             ChapterList.Item(
                 chapter = chapter,
                 downloadState = downloadState,
+                sourceOptions = sourceOptionsByNumber[chapter.chapterNumber].orEmpty(),
             )
         }
     }
@@ -656,6 +668,54 @@ class MangaViewModel(
                 downloadManager.getDownloadedChapterIds(childChapters, childManga)
             }
             .toSet()
+    }
+
+    /** Every linked source's copy of each chapter number that has more than one, for the "choose source" dialog. */
+    private suspend fun buildChapterSourceOptions(copies: List<Chapter>): Map<Double, List<ChapterSourceOption>> {
+        val mangaById = copies.map { it.mangaId }.distinct()
+            .mapNotNull { id -> getManga.await(id)?.let { id to it } }
+            .toMap()
+        return copies.groupBy { it.chapterNumber }
+            .mapValues { (_, group) ->
+                group.mapNotNull { copy ->
+                    val copyManga = mangaById[copy.mangaId] ?: return@mapNotNull null
+                    ChapterSourceOption(
+                        chapter = copy,
+                        mangaId = copy.mangaId,
+                        mangaTitle = copyManga.title,
+                        sourceName = sourceManager.getOrStub(copyManga.source).getNameForMangaInfo(sourcePreferences),
+                    )
+                }
+            }
+            .filterValues { it.size > 1 }
+    }
+
+    fun showChapterSourceDialog(item: ChapterList.Item) {
+        if (item.sourceOptions.size <= 1) return
+        viewModelScope.launch {
+            val pickedMangaId = mangaMergeRepository.getChapterPicks(mangaId)[item.chapter.chapterNumber]
+            dialog.value = Dialog.ChapterSource(item.chapter.chapterNumber, item.sourceOptions, pickedMangaId)
+        }
+    }
+
+    fun chooseChapterSource(chapterNumber: Double, pickedMangaId: Long) {
+        viewModelScope.launch {
+            mangaMergeRepository.setChapterPick(
+                mergeId = mangaId,
+                chapterNumber = chapterNumber,
+                mangaId = pickedMangaId,
+            )
+            dismissDialog()
+            chapterPickRefresh.update { it + 1 }
+        }
+    }
+
+    fun useAutomaticChapterSource(chapterNumber: Double) {
+        viewModelScope.launch {
+            mangaMergeRepository.clearChapterPick(mergeId = mangaId, chapterNumber = chapterNumber)
+            dismissDialog()
+            chapterPickRefresh.update { it + 1 }
+        }
     }
 
     /**
@@ -1146,6 +1206,11 @@ class MangaViewModel(
         data class DuplicateManga(val manga: Manga, val duplicates: List<MangaWithChapterCount>) : Dialog
         data class Migrate(val target: Manga, val current: Manga) : Dialog
         data class SetFetchInterval(val manga: Manga) : Dialog
+        data class ChapterSource(
+            val chapterNumber: Double,
+            val options: List<ChapterSourceOption>,
+            val pickedMangaId: Long?,
+        ) : Dialog
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
         data object FullCover : Dialog
@@ -1300,8 +1365,18 @@ sealed class ChapterList {
         val chapter: Chapter,
         val downloadState: Download.State,
         val selected: Boolean = false,
+        val sourceOptions: List<ChapterSourceOption> = emptyList(),
     ) : ChapterList() {
         val id = chapter.id
         val isDownloaded = downloadState == Download.State.DOWNLOADED
     }
 }
+
+/** PigluReader customization: a linked source's copy of a merged chapter, for the "choose source" dialog. */
+@Immutable
+data class ChapterSourceOption(
+    val chapter: Chapter,
+    val mangaId: Long,
+    val mangaTitle: String,
+    val sourceName: String,
+)

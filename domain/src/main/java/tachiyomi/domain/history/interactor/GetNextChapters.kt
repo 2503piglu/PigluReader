@@ -37,7 +37,14 @@ class GetNextChapters(
         val entry = mergedEntryOf(manga) ?: manga
         val entryChapters = if (entry.source == MERGED_SOURCE_ID) {
             val allCopies = getMergedChaptersByMangaId.subscribeAllCopies(entry.id).first()
-            getMergedChaptersByMangaId.dedupe(allCopies, setOfNotNull(keptChapterId))
+            val picks = mangaMergeRepository.getChapterPicks(entry.id)
+            val keptChapter = keptChapterId?.let { id -> allCopies.find { it.id == id } }
+            val pickedMangaIds = if (keptChapter != null) {
+                picks + (keptChapter.chapterNumber to keptChapter.mangaId)
+            } else {
+                picks
+            }
+            getMergedChaptersByMangaId.dedupe(allCopies, setOfNotNull(keptChapterId), pickedMangaIds)
         } else {
             getChaptersByMangaId.await(entry.id, applyScanlatorFilter = true)
         }

@@ -26,6 +26,7 @@ import eu.kanade.presentation.manga.ChapterSettingsDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
+import eu.kanade.presentation.manga.components.ChapterSourceDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
@@ -181,6 +182,7 @@ fun MangaScreen(
         onMarkPreviousAsReadClicked = viewModel::markPreviousChapterRead,
         onMultiDeleteClicked = viewModel::showDeleteChapterDialog,
         onChapterSwipe = viewModel::chapterSwipe,
+        onChooseChapterSource = viewModel::showChapterSourceDialog,
         onChapterSelected = viewModel::toggleSelection,
         onAllChapterSelected = viewModel::toggleAllSelection,
         onInvertSelection = viewModel::invertSelection,
@@ -296,6 +298,15 @@ fun MangaScreen(
             } else {
                 LoadingScreen(Modifier.systemBarsPadding())
             }
+        }
+        is MangaViewModel.Dialog.ChapterSource -> {
+            ChapterSourceDialog(
+                options = dialog.options,
+                pickedMangaId = dialog.pickedMangaId,
+                onDismissRequest = onDismissRequest,
+                onChoose = { viewModel.chooseChapterSource(dialog.chapterNumber, it) },
+                onUseAutomatic = { viewModel.useAutomaticChapterSource(dialog.chapterNumber) },
+            )
         }
         is MangaViewModel.Dialog.SetFetchInterval -> {
             SetIntervalDialog(

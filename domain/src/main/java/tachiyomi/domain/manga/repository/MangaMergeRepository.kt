@@ -20,4 +20,13 @@ interface MangaMergeRepository {
     suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long>
 
     suspend fun recordAutoMergeSearches(mangaId: Long, sourceIds: Collection<Long>, searchedAt: Instant)
+
+    /** The manga id of the linked source whose copy the user chose to use for each chapter number, by chapter number. */
+    suspend fun getChapterPicks(mergeId: Long): Map<Double, Long>
+
+    /** Remembers that [mangaId]'s copy of chapter [chapterNumber] is the one to use for merged entry [mergeId]. */
+    suspend fun setChapterPick(mergeId: Long, chapterNumber: Double, mangaId: Long)
+
+    /** Forgets the remembered pick, if any, for [mergeId]'s chapter [chapterNumber]. */
+    suspend fun clearChapterPick(mergeId: Long, chapterNumber: Double)
 }
