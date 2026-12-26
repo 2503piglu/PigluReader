@@ -94,6 +94,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Fix "Install all extensions" failing: it now installs extensions a few at a time, each one only once, and without asking you to confirm every single install. Extensions installed this way live inside PigluReader rather than as separate apps on your phone
 - Fix installing or updating many extensions at once stopping partway, after about three minutes, and marking the rest as failed
 - Fix chapters you already downloaded showing as not downloaded on a merged manga, when another linked source also has those chapters
+- Fix "Find another source" sometimes switching a merged manga's chapter back to the source you just moved away from, instead of always moving on to one you haven't tried yet
 - Fix a merged manga's chapters showing out of order, with false "Missing chapters" gaps between them
 - Fix a merged manga showing a chapter as unread when you already read it from another linked source
 - Fix a merged manga's chapter list and downloads using a source's empty "placeholder" chapter instead of another linked source's real one, even when the placeholder was already downloaded or read. A placeholder now loses to any other source's copy, keeps your read mark if it had one, and is only shown, clearly marked as having no content yet, when it's the only copy there is

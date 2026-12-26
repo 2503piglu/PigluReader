@@ -1,20 +1,13 @@
 package mihon.domain.manga.interactor
 
 import dev.zacsweers.metro.Inject
-import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.source.online.HttpSource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergedReferencesById
 import tachiyomi.domain.manga.interactor.RankMergedSources
 import tachiyomi.domain.manga.interactor.SelectNextChapterSourceCandidate
-import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MergedSourceRankStat
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -38,6 +31,7 @@ class FindAnotherChapterSource(
     private val sourceManager: SourceManager,
     private val downloadManager: DownloadManager,
     private val autoMergeLibraryForLatestUpdates: AutoMergeLibraryForLatestUpdates,
+    private val verifyMergedChapterPages: VerifyMergedChapterPages,
 ) {
 
     sealed interface Result {
@@ -53,6 +47,9 @@ class FindAnotherChapterSource(
      */
     suspend fun await(mergeId: Long, chapterNumber: Double, currentMangaId: Long): Result {
         val rejected = mangaMergeRepository.getChapterRejections(mergeId, chapterNumber).toMutableSet()
+        if (rejected.add(currentMangaId)) {
+            mangaMergeRepository.addChapterRejection(mergeId, chapterNumber, currentMangaId, Clock.System.now())
+        }
         val references = getMergedReferencesById.await(mergeId).map { it.mangaId }
         var chaptersByManga = references.associateWith { getChaptersByMangaId.await(it) }
 
@@ -107,7 +104,7 @@ class FindAnotherChapterSource(
             val next = selectNextChapterSourceCandidate.await(copies, ranked, rejected, currentMangaId)
                 ?: return null
             val chapter = chaptersByManga.getValue(next.mangaId).first { it.id == next.chapterId }
-            val verified = verifyPagesLoad(next.mangaId, chapter)
+            val verified = verifyMergedChapterPages.await(next.mangaId, chapter)
             mangaMergeRepository.recordPageResult(mergeId, next.mangaId, verified)
             if (verified) {
                 mangaMergeRepository.setChapterPick(mergeId, chapterNumber, next.mangaId)
@@ -116,24 +113,6 @@ class FindAnotherChapterSource(
             }
             mangaMergeRepository.addChapterRejection(mergeId, chapterNumber, next.mangaId, Clock.System.now())
             rejected += next.mangaId
-        }
-    }
-
-    /** Fetches the chapter's page list and tries to actually load its first page, to prove this copy works. */
-    private suspend fun verifyPagesLoad(mangaId: Long, chapter: Chapter): Boolean {
-        return try {
-            val manga = getManga.await(mangaId) ?: return false
-            val source = sourceManager.getOrStub(manga.source) as? HttpSource ?: return false
-            withContext(Dispatchers.IO) {
-                val pages = source.getPageList(chapter.toSChapter())
-                val firstPage = pages.firstOrNull() ?: return@withContext false
-                val imageUrl = source.getImageUrl(firstPage)
-                source.client.newCall(GET(imageUrl, source.headers)).execute().use { it.isSuccessful }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
         }
     }
 
