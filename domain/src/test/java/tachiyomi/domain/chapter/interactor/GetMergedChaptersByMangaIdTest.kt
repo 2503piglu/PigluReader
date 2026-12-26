@@ -1,0 +1,132 @@
+package tachiyomi.domain.chapter.interactor
+
+import io.kotest.matchers.shouldBe
+import io.mockk.mockk
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.manga.repository.MangaMergeRepository
+import kotlin.time.Instant
+
+@Execution(ExecutionMode.CONCURRENT)
+class GetMergedChaptersByMangaIdTest {
+
+    private val interactor = GetMergedChaptersByMangaId(
+        mangaMergeRepository = mockk<MangaMergeRepository>(),
+        chapterRepository = mockk<ChapterRepository>(),
+    )
+
+    private fun chapter(
+        id: Long,
+        mangaId: Long,
+        name: String = "Chapter 1",
+        chapterNumber: Double = 1.0,
+        read: Boolean = false,
+        dateUpload: Instant? = null,
+    ) = Chapter.create().copy(
+        id = id,
+        mangaId = mangaId,
+        name = name,
+        chapterNumber = chapterNumber,
+        read = read,
+        dateUpload = dateUpload,
+    )
+
+    @Test
+    fun `placeholder loses to a real copy even when the placeholder is downloaded`() {
+        val placeholder = chapter(id = 1, mangaId = 10, name = "Ch.29 : placeholder")
+        val real = chapter(id = 2, mangaId = 20, name = "Chapter 29")
+
+        // The placeholder is the downloaded/preferred copy, yet the real copy must still win.
+        val result = interactor.dedupe(listOf(placeholder, real), preferredIds = setOf(placeholder.id))
+
+        result shouldBe listOf(real)
+    }
+
+    @Test
+    fun `placeholder loses to a real copy even when the placeholder is read`() {
+        val placeholder = chapter(id = 1, mangaId = 10, name = "Ch.29 : placeholder", read = true)
+        val real = chapter(id = 2, mangaId = 20, name = "Chapter 29", read = false)
+
+        val result = interactor.dedupe(listOf(placeholder, real))
+
+        // The real copy wins, but keeps the read mark the placeholder had.
+        result shouldBe listOf(real.copy(read = true))
+    }
+
+    @Test
+    fun `placeholder as the only copy is kept and stays a placeholder`() {
+        val placeholder = chapter(id = 1, mangaId = 10, name = "Ch.29 : placeholder")
+
+        val result = interactor.dedupe(listOf(placeholder))
+
+        result shouldBe listOf(placeholder)
+        result.single().isPlaceholder shouldBe true
+    }
+
+    @Test
+    fun `non-placeholder copies are never hidden behind a placeholder's download or read state`() {
+        val placeholder = chapter(id = 1, mangaId = 10, name = "placeholder", read = true)
+        val realA = chapter(id = 2, mangaId = 20, name = "Chapter 29", dateUpload = Instant.fromEpochMilliseconds(2))
+        val realB = chapter(id = 3, mangaId = 30, name = "Chapter 29", dateUpload = Instant.fromEpochMilliseconds(1))
+
+        // Among the real copies, the earliest upload still wins, same as before placeholders existed.
+        val result = interactor.dedupe(listOf(placeholder, realA, realB))
+
+        result shouldBe listOf(realB.copy(read = true))
+    }
+
+    @Test
+    fun `a remembered pick wins even over a placeholder`() {
+        val real = chapter(id = 1, mangaId = 10, name = "Chapter 29")
+        val pickedPlaceholder = chapter(id = 2, mangaId = 20, name = "Ch.29 : placeholder")
+
+        val result = interactor.dedupe(
+            listOf(real, pickedPlaceholder),
+            pickedMangaIds = mapOf(1.0 to pickedPlaceholder.mangaId),
+        )
+
+        result shouldBe listOf(pickedPlaceholder)
+    }
+
+    @Test
+    fun `a remembered pick is used over the automatic download and read preference`() {
+        val downloaded = chapter(id = 1, mangaId = 10, name = "Chapter 29 Group A")
+        val picked = chapter(id = 2, mangaId = 20, name = "Chapter 29 Group B")
+
+        val result = interactor.dedupe(
+            listOf(downloaded, picked),
+            preferredIds = setOf(downloaded.id),
+            pickedMangaIds = mapOf(1.0 to picked.mangaId),
+        )
+
+        result shouldBe listOf(picked)
+    }
+
+    @Test
+    fun `a remembered pick that no longer matches any copy falls back to the automatic choice`() {
+        val downloaded = chapter(id = 1, mangaId = 10, name = "Chapter 29")
+        val other = chapter(id = 2, mangaId = 20, name = "Chapter 29")
+
+        val result = interactor.dedupe(
+            listOf(downloaded, other),
+            preferredIds = setOf(downloaded.id),
+            pickedMangaIds = mapOf(1.0 to 999L),
+        )
+
+        result shouldBe listOf(downloaded)
+    }
+
+    @Test
+    fun `several chapter numbers are deduped independently and sorted descending`() {
+        val chapter1 = chapter(id = 1, mangaId = 10, chapterNumber = 1.0)
+        val chapter2A = chapter(id = 2, mangaId = 10, chapterNumber = 2.0, name = "placeholder")
+        val chapter2B = chapter(id = 3, mangaId = 20, chapterNumber = 2.0)
+
+        val result = interactor.dedupe(listOf(chapter1, chapter2A, chapter2B))
+
+        result shouldBe listOf(chapter2B, chapter1)
+    }
+}

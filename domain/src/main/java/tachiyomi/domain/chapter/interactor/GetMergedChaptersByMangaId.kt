@@ -22,7 +22,8 @@ class GetMergedChaptersByMangaId(
 ) {
 
     suspend fun subscribe(mergeId: Long): Flow<List<Chapter>> {
-        return subscribeAllCopies(mergeId).map { dedupe(it) }
+        val picks = mangaMergeRepository.getChapterPicks(mergeId)
+        return subscribeAllCopies(mergeId).map { dedupe(it, pickedMangaIds = picks) }
     }
 
     /** Every linked source's chapters, before [dedupe] picks one copy per chapter number. */
@@ -35,20 +36,35 @@ class GetMergedChaptersByMangaId(
     }
 
     /**
-     * Keeps one copy per chapter number: a copy in [preferredIds] if there is one, so a chapter
-     * already downloaded from one source isn't hidden behind another source's copy, then a copy
-     * already read, so a chapter read on one source doesn't show as unread from another, then the
-     * one uploaded first.
+     * Keeps one copy per chapter number:
+     * - The copy from [pickedMangaIds]' manga for that chapter number, if the user chose one and it's present.
+     * - Else, a copy in [preferredIds] if there is one, so a chapter already downloaded from one source isn't
+     *   hidden behind another source's copy, then a copy already read, so a chapter read on one source doesn't
+     *   show as unread from another, then the one uploaded first — a copy whose name marks it a placeholder
+     *   loses to any other copy, so a placeholder never hides real content, even if it's the downloaded or read
+     *   one. It only wins when every copy of that chapter number is a placeholder.
+     *
+     * The result keeps a read mark from any copy of the chapter, placeholder included, so switching away from a
+     * read placeholder never turns the chapter unread again.
      */
-    fun dedupe(chapters: List<Chapter>, preferredIds: Set<Long> = emptySet()): List<Chapter> {
+    fun dedupe(
+        chapters: List<Chapter>,
+        preferredIds: Set<Long> = emptySet(),
+        pickedMangaIds: Map<Double, Long> = emptyMap(),
+    ): List<Chapter> {
         return chapters.groupBy { it.chapterNumber }
-            .map { (_, copies) -> copies.pick(preferredIds) }
+            .map { (chapterNumber, copies) -> copies.pick(preferredIds, pickedMangaIds[chapterNumber]) }
             .sortedByDescending { it.chapterNumber }
     }
 
-    private fun List<Chapter>.pick(preferredIds: Set<Long>): Chapter {
-        val preferred = filter { it.id in preferredIds }.ifEmpty { this }
-        val readFirst = preferred.filter { it.read }.ifEmpty { preferred }
-        return readFirst.minByOrNull { it.dateUpload ?: Instant.DISTANT_FUTURE } ?: first()
+    private fun List<Chapter>.pick(preferredIds: Set<Long>, pickedMangaId: Long?): Chapter {
+        val winner = pickedMangaId?.let { id -> find { it.mangaId == id } } ?: run {
+            val realCopies = filterNot { it.isPlaceholder }.ifEmpty { this }
+            val preferred = realCopies.filter { it.id in preferredIds }.ifEmpty { realCopies }
+            val readFirst = preferred.filter { it.read }.ifEmpty { preferred }
+            readFirst.minByOrNull { it.dateUpload ?: Instant.DISTANT_FUTURE } ?: first()
+        }
+        val readAnywhere = any { it.read }
+        return if (readAnywhere && !winner.read) winner.copy(read = true) else winner
     }
 }

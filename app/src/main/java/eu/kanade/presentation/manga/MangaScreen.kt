@@ -775,7 +775,10 @@ private fun LazyListScope.sharedChapterItems(
                                 it + 1,
                             )
                         },
-                    scanlator = item.chapter.scanlator.takeIf { !it.isNullOrBlank() },
+                    scanlator = listOfNotNull(
+                        stringResource(MR.strings.chapter_no_content_yet).takeIf { item.chapter.isPlaceholder },
+                        item.chapter.scanlator?.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ").ifBlank { null },
                     read = item.chapter.read,
                     bookmark = item.chapter.bookmark,
                     selected = item.selected,

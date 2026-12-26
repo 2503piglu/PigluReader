@@ -22,6 +22,10 @@ data class Chapter(
     val isRecognizedNumber: Boolean
         get() = chapterNumber >= 0f
 
+    /** PigluReader customization: a copy a source named as having no real content yet. */
+    val isPlaceholder: Boolean
+        get() = name.contains("placeholder", ignoreCase = true)
+
     fun copyFrom(other: Chapter): Chapter {
         return copy(
             name = other.name,
