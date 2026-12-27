@@ -1446,6 +1446,7 @@ class MangaViewModel(
             val pickedMangaId: Long?,
             val shownMangaId: Long,
         ) : Dialog
+
         /**
          * The "choose source" dialog for several selected chapters at once.
          * @param availableMangaIdsByChapter each selected chapter number, and the linked sources that have a copy
@@ -1458,8 +1459,10 @@ class MangaViewModel(
             val currentMangaIdByChapter: Map<Double, Long>,
             val sourceOptions: List<BuildChapterSourceBatchOptions.Option>,
         ) : Dialog
+
         /** Shown while "find another source" works through a batch's chapters one by one. */
         data class FindAnotherSourceProgress(val done: Int, val total: Int) : Dialog
+
         /** The split parts a chapter's "N parts" label folds, opened from [ChapterList.Item.foldedParts]. */
         data class FoldedChapterParts(val parts: List<Chapter>) : Dialog
         data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
