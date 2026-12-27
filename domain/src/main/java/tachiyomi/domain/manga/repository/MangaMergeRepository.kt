@@ -71,4 +71,13 @@ interface MangaMergeRepository {
 
     /** Forgets every rejection for [mergeId]'s chapter [chapterNumber], so "find another source" can start over. */
     suspend fun clearChapterRejections(mergeId: Long, chapterNumber: Double)
+
+    /** The split-part chapter numbers folded into each of [mergeId]'s base chapter numbers, by base number. */
+    suspend fun getChapterFolds(mergeId: Long): Map<Double, Set<Double>>
+
+    /** Folds [partChapterNumbers] into [mergeId]'s chapter [baseChapterNumber], replacing any earlier fold for it. */
+    suspend fun foldChapterParts(mergeId: Long, baseChapterNumber: Double, partChapterNumbers: Set<Double>)
+
+    /** Unfolds every part currently folded into [mergeId]'s chapter [baseChapterNumber]. */
+    suspend fun clearChapterFold(mergeId: Long, baseChapterNumber: Double)
 }

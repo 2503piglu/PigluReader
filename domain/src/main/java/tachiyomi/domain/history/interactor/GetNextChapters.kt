@@ -44,7 +44,14 @@ class GetNextChapters(
             } else {
                 picks
             }
-            getMergedChaptersByMangaId.dedupe(allCopies, setOfNotNull(keptChapterId), pickedMangaIds)
+            val foldedPartNumbers = getMergedChaptersByMangaId.getFoldedPartNumbers(entry.id)
+            getMergedChaptersByMangaId.dedupe(
+                allCopies,
+                preferredIds = setOfNotNull(keptChapterId),
+                pickedMangaIds = pickedMangaIds,
+                foldedPartNumbers = foldedPartNumbers,
+                alwaysShowNumbers = setOfNotNull(keptChapter?.chapterNumber),
+            )
         } else {
             getChaptersByMangaId.await(entry.id, applyScanlatorFilter = true)
         }

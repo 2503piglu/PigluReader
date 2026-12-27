@@ -1,5 +1,6 @@
 package eu.kanade.presentation.manga.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,8 @@ fun MangaChapterListItem(
     onDownloadClick: ((ChapterDownloadAction) -> Unit)?,
     onChapterSwipe: (LibraryPreferences.ChapterSwipeAction) -> Unit,
     modifier: Modifier = Modifier,
+    foldedPartsCount: Int = 0,
+    onFoldedPartsClick: (() -> Unit)? = null,
 ) {
     val start = getSwipeAction(
         action = chapterSwipeStartAction,
@@ -165,6 +168,16 @@ fun MangaChapterListItem(
                                 text = scanlator,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                            if (foldedPartsCount > 0) DotSeparatorText()
+                        }
+                        if (foldedPartsCount > 0) {
+                            Text(
+                                text = stringResource(MR.strings.chapter_folded_parts, foldedPartsCount),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable(onClick = { onFoldedPartsClick?.invoke() }),
                             )
                         }
                     }

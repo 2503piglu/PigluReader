@@ -11,6 +11,7 @@ import tachiyomi.domain.manga.interactor.SelectNextChapterSourceCandidate
 import tachiyomi.domain.manga.model.MergedSourceRankStat
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.service.SourceManager
+import kotlin.math.floor
 import kotlin.time.Clock
 
 /**
@@ -33,6 +34,7 @@ class FindAnotherChapterSource(
     private val downloadManager: DownloadManager,
     private val autoMergeLibraryForLatestUpdates: AutoMergeLibraryForLatestUpdates,
     private val verifyMergedChapterPages: VerifyMergedChapterPages,
+    private val foldMergedChapterParts: FoldMergedChapterParts,
 ) {
 
     sealed interface Result {
@@ -66,6 +68,9 @@ class FindAnotherChapterSource(
      * first; only once none of them works for a chapter does the wide search across the user's other enabled
      * sources run, and it runs at most once for the whole batch rather than once per chapter.
      *
+     * A chapter processed before one of its own split parts (see [FoldMergedChapterParts]) is tried first, so
+     * that when it switches and folds its parts, those parts are skipped here as covered instead of failing.
+     *
      * @param onProgress called after each chapter is settled, with how many of [items] are done so far.
      */
     suspend fun awaitBatch(
@@ -75,13 +80,25 @@ class FindAnotherChapterSource(
     ): BatchResult {
         val references = getMergedReferencesById.await(mergeId).map { it.mangaId }
         val chaptersByManga = references.associateWith { getChaptersByMangaId.await(it) }
+        val orderedItems = reorderPartsAfterTheirBase(items)
 
         var switched = 0
         var done = 0
-        val needsWideSearch = mutableListOf<Pair<BatchItem, MutableSet<Long>>>()
-        for (item in items) {
+        val failed = mutableListOf<Double>()
+        val foldedAway = mutableSetOf<Double>()
+        var wideSearchRan = false
+        var newlyLinked: List<Long> = emptyList()
+        var newChaptersByManga: Map<Long, List<Chapter>> = emptyMap()
+
+        for (item in orderedItems) {
+            if (item.chapterNumber in foldedAway) {
+                done++
+                onProgress(done, items.size)
+                continue
+            }
+
             val rejected = rejectCurrentAndGetRejections(mergeId, item.chapterNumber, item.currentMangaId)
-            val result = tryCandidate(
+            var result = tryCandidate(
                 mergeId,
                 item.chapterNumber,
                 item.currentMangaId,
@@ -89,47 +106,56 @@ class FindAnotherChapterSource(
                 chaptersByManga,
                 rejected,
             )
+            if (result == null) {
+                if (!wideSearchRan) {
+                    wideSearchRan = true
+                    // Every linked source has either been rejected or doesn't have these chapters: search the
+                    // user's other enabled sources for the same title, once for the whole batch.
+                    val searched = autoMergeLibraryForLatestUpdates.await(mangaId = mergeId) { _, _, _ -> }
+                    newlyLinked = if (searched.sourcesAdded == 0) {
+                        emptyList()
+                    } else {
+                        getMergedReferencesById.await(mergeId).map { it.mangaId } - references.toSet()
+                    }
+                    newChaptersByManga = newlyLinked.associateWith { getChaptersByMangaId.await(it) }
+                }
+                if (newlyLinked.isNotEmpty()) {
+                    result = tryCandidate(
+                        mergeId,
+                        item.chapterNumber,
+                        item.currentMangaId,
+                        newlyLinked,
+                        newChaptersByManga,
+                        rejected,
+                    )
+                }
+            }
+
             if (result != null) {
                 switched++
-                done++
-                onProgress(done, items.size)
+                foldedAway += foldMergedChapterParts.await(mergeId, item.chapterNumber, result.mangaId)
             } else {
-                needsWideSearch += item to rejected
+                failed += item.chapterNumber
             }
-        }
-
-        if (needsWideSearch.isEmpty()) return BatchResult(switched, emptyList())
-
-        // Every linked source has either been rejected or doesn't have these chapters: search the user's other
-        // enabled sources for the same title, same as "Auto-merge this manga", once for the whole batch.
-        val searched = autoMergeLibraryForLatestUpdates.await(mangaId = mergeId) { _, _, _ -> }
-        val newlyLinked = if (searched.sourcesAdded == 0) {
-            emptyList()
-        } else {
-            getMergedReferencesById.await(mergeId).map { it.mangaId } - references.toSet()
-        }
-        val newChaptersByManga = newlyLinked.associateWith { getChaptersByMangaId.await(it) }
-
-        val failed = mutableListOf<Double>()
-        for ((item, rejected) in needsWideSearch) {
-            val result = if (newlyLinked.isEmpty()) {
-                null
-            } else {
-                tryCandidate(
-                    mergeId,
-                    item.chapterNumber,
-                    item.currentMangaId,
-                    newlyLinked,
-                    newChaptersByManga,
-                    rejected,
-                )
-            }
-            if (result != null) switched++ else failed += item.chapterNumber
             done++
             onProgress(done, items.size)
         }
 
         return BatchResult(switched, failed)
+    }
+
+    /**
+     * [items] in an order where a chapter is processed before any of its own split parts that are also in
+     * [items], so that a switch that folds those parts (see [FoldMergedChapterParts]) reaches them before they'd
+     * otherwise be tried and possibly fail on their own.
+     */
+    private fun reorderPartsAfterTheirBase(items: List<BatchItem>): List<BatchItem> {
+        val numbersInBatch = items.mapTo(mutableSetOf()) { it.chapterNumber }
+        val (deferredParts, rest) = items.partition { item ->
+            val base = floor(item.chapterNumber)
+            item.chapterNumber != base && base in numbersInBatch
+        }
+        return rest + deferredParts
     }
 
     /** Forgets every rejection for this chapter, so the next call starts over from the top of the ranking. */
@@ -145,7 +171,10 @@ class FindAnotherChapterSource(
         chaptersByManga: Map<Long, List<Chapter>>,
     ): Result {
         val rejected = rejectCurrentAndGetRejections(mergeId, chapterNumber, currentMangaId)
-        tryCandidate(mergeId, chapterNumber, currentMangaId, references, chaptersByManga, rejected)?.let { return it }
+        tryCandidate(mergeId, chapterNumber, currentMangaId, references, chaptersByManga, rejected)?.let {
+            foldMergedChapterParts.await(mergeId, chapterNumber, it.mangaId)
+            return it
+        }
 
         // Every linked source has either been rejected or doesn't have this chapter: search the user's other
         // enabled sources for the same title, same as "Auto-merge this manga".
@@ -157,8 +186,10 @@ class FindAnotherChapterSource(
         if (newlyLinked.isEmpty()) return Result.NoneLeft
         val newChaptersByManga = newlyLinked.associateWith { getChaptersByMangaId.await(it) }
 
-        return tryCandidate(mergeId, chapterNumber, currentMangaId, newlyLinked, newChaptersByManga, rejected)
-            ?: Result.NoneLeft
+        val result = tryCandidate(mergeId, chapterNumber, currentMangaId, newlyLinked, newChaptersByManga, rejected)
+            ?: return Result.NoneLeft
+        foldMergedChapterParts.await(mergeId, chapterNumber, result.mangaId)
+        return result
     }
 
     private suspend fun rejectCurrentAndGetRejections(
@@ -180,7 +211,7 @@ class FindAnotherChapterSource(
         candidateMangaIds: List<Long>,
         chaptersByManga: Map<Long, List<Chapter>>,
         rejected: MutableSet<Long>,
-    ): Result? {
+    ): Result.Switched? {
         val stats = mangaMergeRepository.getRankStats(mergeId).associateBy { it.mangaId }
         val ranked = rankMergedSources.await(
             candidateMangaIds.map { mangaId ->

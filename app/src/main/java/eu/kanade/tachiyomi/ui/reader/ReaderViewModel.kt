@@ -323,10 +323,13 @@ class ReaderViewModel(
             .map { it.id }
         val picks = mangaMergeRepository.getChapterPicks(entry.id) +
             (openedChapter.chapterNumber to openedChapter.mangaId)
+        val foldedPartNumbers = getMergedChaptersByMangaId.getFoldedPartNumbers(entry.id)
         return getMergedChaptersByMangaId.dedupe(
             allCopies,
             preferredIds = downloadedCopyIds.toSet() + openedChapter.id,
             pickedMangaIds = picks,
+            foldedPartNumbers = foldedPartNumbers,
+            alwaysShowNumbers = setOf(openedChapter.chapterNumber),
         )
     }
 

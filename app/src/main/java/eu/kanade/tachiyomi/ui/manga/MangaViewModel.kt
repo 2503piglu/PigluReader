@@ -81,6 +81,7 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.manga.interactor.BuildChapterSourceBatchOptions
 import mihon.domain.manga.interactor.FindAnotherChapterSource
+import mihon.domain.manga.interactor.FoldMergedChapterParts
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
@@ -160,6 +161,7 @@ class MangaViewModel(
     private val mangaMergeRepository: MangaMergeRepository,
     private val findAnotherChapterSource: FindAnotherChapterSource,
     private val buildChapterSourceBatchOptions: BuildChapterSourceBatchOptions,
+    private val foldMergedChapterParts: FoldMergedChapterParts,
     private val rankMergedSources: RankMergedSources,
     private val getChaptersByMangaId: GetChaptersByMangaId,
 ) : ViewModel() {
@@ -646,10 +648,20 @@ class MangaViewModel(
         } else {
             emptyMap()
         }
+        val chapterFolds = if (manga.source == MERGED_SOURCE_ID) {
+            mangaMergeRepository.getChapterFolds(manga.id)
+        } else {
+            emptyMap()
+        }
         val chapters = if (manga.source == MERGED_SOURCE_ID) {
             val copiesToShow = downloadedChapterIds + queuedDownloads.keys
             val picks = mangaMergeRepository.getChapterPicks(manga.id)
-            getMergedChaptersByMangaId.dedupe(this, preferredIds = copiesToShow, pickedMangaIds = picks)
+            getMergedChaptersByMangaId.dedupe(
+                this,
+                preferredIds = copiesToShow,
+                pickedMangaIds = picks,
+                foldedPartNumbers = chapterFolds.values.flatten().toSet(),
+            )
         } else {
             this
         }
@@ -663,11 +675,15 @@ class MangaViewModel(
             }
 
             val allSourceOptions = allSourceOptionsByNumber[chapter.chapterNumber].orEmpty()
+            val foldedParts = chapterFolds[chapter.chapterNumber]?.let {
+                getMergedChaptersByMangaId.foldedCopies(this, it)
+            }.orEmpty()
             ChapterList.Item(
                 chapter = chapter,
                 downloadState = downloadState,
                 sourceOptions = allSourceOptions.takeIf { it.size > 1 }.orEmpty(),
                 allSourceOptions = allSourceOptions,
+                foldedParts = foldedParts,
             )
         }
     }
@@ -736,6 +752,11 @@ class MangaViewModel(
         }
     }
 
+    /** Shows the dialog listing [item]'s folded split parts, opened from its "N parts" label. */
+    fun showFoldedChapterParts(item: ChapterList.Item) {
+        dialog.value = Dialog.FoldedChapterParts(item.foldedParts)
+    }
+
     fun chooseChapterSource(chapterNumber: Double, pickedMangaId: Long) {
         viewModelScope.launch {
             mangaMergeRepository.setChapterPick(
@@ -743,6 +764,7 @@ class MangaViewModel(
                 chapterNumber = chapterNumber,
                 mangaId = pickedMangaId,
             )
+            foldMergedChapterParts.await(mangaId, chapterNumber, pickedMangaId)
             dismissDialog()
             chapterPickRefresh.update { it + 1 }
         }
@@ -758,6 +780,7 @@ class MangaViewModel(
                         chapterNumber = chapterNumber,
                         mangaId = pickedMangaId,
                     )
+                    foldMergedChapterParts.await(mangaId, chapterNumber, pickedMangaId)
                 }
             }
             dismissDialog()
@@ -768,6 +791,7 @@ class MangaViewModel(
     fun useAutomaticChapterSource(chapterNumber: Double) {
         viewModelScope.launch {
             mangaMergeRepository.clearChapterPick(mergeId = mangaId, chapterNumber = chapterNumber)
+            foldMergedChapterParts.await(mangaId, chapterNumber, newMangaId = null)
             dismissDialog()
             chapterPickRefresh.update { it + 1 }
         }
@@ -775,7 +799,10 @@ class MangaViewModel(
 
     fun useAutomaticChapterSourceForChapters(chapterNumbers: Collection<Double>) {
         viewModelScope.launch {
-            chapterNumbers.forEach { mangaMergeRepository.clearChapterPick(mergeId = mangaId, chapterNumber = it) }
+            chapterNumbers.forEach {
+                mangaMergeRepository.clearChapterPick(mergeId = mangaId, chapterNumber = it)
+                foldMergedChapterParts.await(mangaId, it, newMangaId = null)
+            }
             dismissDialog()
             chapterPickRefresh.update { it + 1 }
         }
@@ -1433,6 +1460,8 @@ class MangaViewModel(
         ) : Dialog
         /** Shown while "find another source" works through a batch's chapters one by one. */
         data class FindAnotherSourceProgress(val done: Int, val total: Int) : Dialog
+        /** The split parts a chapter's "N parts" label folds, opened from [ChapterList.Item.foldedParts]. */
+        data class FoldedChapterParts(val parts: List<Chapter>) : Dialog
         data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
@@ -1592,6 +1621,8 @@ sealed class ChapterList {
         val sourceOptions: List<ChapterSourceOption> = emptyList(),
         /** Every linked source's copy, even when there's only one, for the batch dialog's per-source counts. */
         val allSourceOptions: List<ChapterSourceOption> = emptyList(),
+        /** This chapter's split parts, folded into its row because its picked source posts it whole. */
+        val foldedParts: List<Chapter> = emptyList(),
     ) : ChapterList() {
         val id = chapter.id
         val isDownloaded = downloadState == Download.State.DOWNLOADED

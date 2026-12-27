@@ -30,6 +30,7 @@ import eu.kanade.presentation.manga.components.ChapterSourceBatchDialog
 import eu.kanade.presentation.manga.components.ChapterSourceDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.FindAnotherSourceProgressDialog
+import eu.kanade.presentation.manga.components.FoldedChapterPartsDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.MergedSourceRankingDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
@@ -190,6 +191,7 @@ fun MangaScreen(
         onMultiDeleteClicked = viewModel::showDeleteChapterDialog,
         onChapterSwipe = viewModel::chapterSwipe,
         onChooseChapterSource = viewModel::showChapterSourceDialog,
+        onFoldedPartsClick = viewModel::showFoldedChapterParts,
         onChapterSelected = viewModel::toggleSelection,
         onAllChapterSelected = viewModel::toggleAllSelection,
         onInvertSelection = viewModel::invertSelection,
@@ -337,6 +339,16 @@ fun MangaScreen(
         }
         is MangaViewModel.Dialog.FindAnotherSourceProgress -> {
             FindAnotherSourceProgressDialog(done = dialog.done, total = dialog.total)
+        }
+        is MangaViewModel.Dialog.FoldedChapterParts -> {
+            FoldedChapterPartsDialog(
+                parts = dialog.parts,
+                onDismissRequest = onDismissRequest,
+                onChapterClicked = {
+                    onDismissRequest()
+                    openChapter(context, it)
+                },
+            )
         }
         is MangaViewModel.Dialog.SourceRanking -> {
             MergedSourceRankingDialog(
