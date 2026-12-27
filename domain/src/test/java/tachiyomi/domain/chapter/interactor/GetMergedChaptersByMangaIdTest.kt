@@ -157,4 +157,43 @@ class GetMergedChaptersByMangaIdTest {
 
         result shouldBe emptyList()
     }
+
+    @Test
+    fun `a chapter number folded into another is left out of dedupe`() {
+        val base = chapter(id = 1, mangaId = 10, chapterNumber = 89.0)
+        val part = chapter(id = 2, mangaId = 20, chapterNumber = 89.1)
+
+        val result = interactor.dedupe(listOf(base, part), foldedPartNumbers = setOf(89.1))
+
+        result shouldBe listOf(base)
+    }
+
+    @Test
+    fun `a folded chapter number is still shown when it's also in alwaysShowNumbers`() {
+        val base = chapter(id = 1, mangaId = 10, chapterNumber = 89.0)
+        val part = chapter(id = 2, mangaId = 20, chapterNumber = 89.1)
+
+        val result = interactor.dedupe(
+            listOf(base, part),
+            foldedPartNumbers = setOf(89.1),
+            alwaysShowNumbers = setOf(89.1),
+        )
+
+        result shouldBe listOf(part, base)
+    }
+
+    @Test
+    fun `foldedCopies returns one representative copy per folded chapter number`() {
+        val base = chapter(id = 1, mangaId = 10, chapterNumber = 89.0)
+        val part1A = chapter(id = 2, mangaId = 20, chapterNumber = 89.1, name = "placeholder")
+        val part1B = chapter(id = 3, mangaId = 30, chapterNumber = 89.1)
+        val part2 = chapter(id = 4, mangaId = 20, chapterNumber = 89.2)
+
+        val result = interactor.foldedCopies(
+            chapters = listOf(base, part1A, part1B, part2),
+            foldedPartNumbers = setOf(89.1, 89.2),
+        )
+
+        result shouldBe listOf(part1B, part2)
+    }
 }

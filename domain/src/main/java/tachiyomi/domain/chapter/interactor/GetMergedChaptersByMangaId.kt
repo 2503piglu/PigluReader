@@ -23,7 +23,15 @@ class GetMergedChaptersByMangaId(
 
     suspend fun subscribe(mergeId: Long): Flow<List<Chapter>> {
         val picks = mangaMergeRepository.getChapterPicks(mergeId)
-        return subscribeAllCopies(mergeId).map { dedupe(it, pickedMangaIds = picks) }
+        val foldedPartNumbers = getFoldedPartNumbers(mergeId)
+        return subscribeAllCopies(mergeId).map {
+            dedupe(it, pickedMangaIds = picks, foldedPartNumbers = foldedPartNumbers)
+        }
+    }
+
+    /** Every chapter number folded into another of [mergeId]'s chapters, across every base chapter. */
+    suspend fun getFoldedPartNumbers(mergeId: Long): Set<Double> {
+        return mangaMergeRepository.getChapterFolds(mergeId).values.flatten().toSet()
     }
 
     /** Every linked source's chapters, before [dedupe] picks one copy per chapter number. */
@@ -46,15 +54,37 @@ class GetMergedChaptersByMangaId(
      *
      * The result keeps a read mark from any copy of the chapter, placeholder included, so switching away from a
      * read placeholder never turns the chapter unread again.
+     *
+     * A chapter number in [foldedPartNumbers] is left out entirely - folded into its base chapter's row - unless
+     * it's also in [alwaysShowNumbers], e.g. because it's the chapter the reader has open.
      */
     fun dedupe(
         chapters: List<Chapter>,
         preferredIds: Set<Long> = emptySet(),
         pickedMangaIds: Map<Double, Long> = emptyMap(),
+        foldedPartNumbers: Set<Double> = emptySet(),
+        alwaysShowNumbers: Set<Double> = emptySet(),
     ): List<Chapter> {
         return chapters.groupBy { it.chapterNumber }
+            .filterKeys { it !in foldedPartNumbers || it in alwaysShowNumbers }
             .map { (chapterNumber, copies) -> copies.pick(preferredIds, pickedMangaIds[chapterNumber]) }
             .sortedByDescending { it.chapterNumber }
+    }
+
+    /**
+     * One representative copy of each of [chapters]' chapter numbers that's in [foldedPartNumbers], for showing
+     * what a "N parts" label folds.
+     */
+    fun foldedCopies(
+        chapters: List<Chapter>,
+        foldedPartNumbers: Set<Double>,
+        preferredIds: Set<Long> = emptySet(),
+        pickedMangaIds: Map<Double, Long> = emptyMap(),
+    ): List<Chapter> {
+        return chapters.groupBy { it.chapterNumber }
+            .filterKeys { it in foldedPartNumbers }
+            .map { (chapterNumber, copies) -> copies.pick(preferredIds, pickedMangaIds[chapterNumber]) }
+            .sortedBy { it.chapterNumber }
     }
 
     /**

@@ -125,7 +125,8 @@ fun MangaScreen(
 
     // For chapter swipe
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
-    onChooseChapterSource: (ChapterList.Item) -> Unit,
+    onChooseChapterSource: (List<ChapterList.Item>) -> Unit,
+    onFoldedPartsClick: (ChapterList.Item) -> Unit,
 
     // Chapter selection
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
@@ -176,6 +177,7 @@ fun MangaScreen(
             onMultiDeleteClicked = onMultiDeleteClicked,
             onChapterSwipe = onChapterSwipe,
             onChooseChapterSource = onChooseChapterSource,
+            onFoldedPartsClick = onFoldedPartsClick,
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
@@ -217,6 +219,7 @@ fun MangaScreen(
             onMultiDeleteClicked = onMultiDeleteClicked,
             onChapterSwipe = onChapterSwipe,
             onChooseChapterSource = onChooseChapterSource,
+            onFoldedPartsClick = onFoldedPartsClick,
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
@@ -271,7 +274,8 @@ private fun MangaScreenSmallImpl(
 
     // For chapter swipe
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
-    onChooseChapterSource: (ChapterList.Item) -> Unit,
+    onChooseChapterSource: (List<ChapterList.Item>) -> Unit,
+    onFoldedPartsClick: (ChapterList.Item) -> Unit,
 
     // Chapter selection
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
@@ -460,6 +464,7 @@ private fun MangaScreenSmallImpl(
                         downloadProgressProvider = downloadProgressProvider,
                         onChapterSelected = onChapterSelected,
                         onChapterSwipe = onChapterSwipe,
+                        onFoldedPartsClick = onFoldedPartsClick,
                     )
                 }
             }
@@ -514,7 +519,8 @@ fun MangaScreenLargeImpl(
 
     // For swipe actions
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
-    onChooseChapterSource: (ChapterList.Item) -> Unit,
+    onChooseChapterSource: (List<ChapterList.Item>) -> Unit,
+    onFoldedPartsClick: (ChapterList.Item) -> Unit,
 
     // Chapter selection
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
@@ -696,6 +702,7 @@ fun MangaScreenLargeImpl(
                                 downloadProgressProvider = downloadProgressProvider,
                                 onChapterSelected = onChapterSelected,
                                 onChapterSwipe = onChapterSwipe,
+                                onFoldedPartsClick = onFoldedPartsClick,
                             )
                         }
                     }
@@ -714,7 +721,7 @@ private fun SharedMangaBottomActionMenu(
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
-    onChooseChapterSource: (ChapterList.Item) -> Unit,
+    onChooseChapterSource: (List<ChapterList.Item>) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     fillFraction: Float,
     modifier: Modifier = Modifier,
@@ -748,9 +755,9 @@ private fun SharedMangaBottomActionMenu(
             selected.fastAny { it.downloadState == Download.State.DOWNLOADED }
         },
         onFindAnotherSourceClicked = {
-            onChooseChapterSource(selected[0])
+            onChooseChapterSource(selected)
             onAllChapterSelected(false)
-        }.takeIf { manga.source == MERGED_SOURCE_ID && selected.size == 1 },
+        }.takeIf { manga.source == MERGED_SOURCE_ID && selected.isNotEmpty() },
     )
 }
 
@@ -765,6 +772,7 @@ private fun LazyListScope.sharedChapterItems(
     downloadProgressProvider: (chapterId: Long) -> Int,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
+    onFoldedPartsClick: (ChapterList.Item) -> Unit,
 ) {
     items(
         items = chapters,
@@ -833,6 +841,8 @@ private fun LazyListScope.sharedChapterItems(
                     onChapterSwipe = {
                         onChapterSwipe(item, it)
                     },
+                    foldedPartsCount = item.foldedParts.size,
+                    onFoldedPartsClick = { onFoldedPartsClick(item) },
                 )
             }
         }

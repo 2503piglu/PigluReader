@@ -39,7 +39,8 @@ deleteByMergeId:
 DELETE FROM merged_manga_ref WHERE merge_id = :mergeId;
 
 -- A merged entry owns no chapters, so libraryView counts none for it. These are its linked manga's chapters,
--- one per chapter number like the merged chapter list, read or bookmarked if any copy is.
+-- one per chapter number like the merged chapter list, read or bookmarked if any copy is. A chapter number
+-- folded into another (see merged_chapter_fold) is left out, same as it's left out of the chapter list.
 libraryCounts:
 SELECT
     G.merge_id,
@@ -63,6 +64,11 @@ FROM (
         CAST(max(chapter.state_date_fetch) AS INTEGER) AS fetchedAt
     FROM merged_manga_ref
     JOIN chapter ON chapter.manga_id = merged_manga_ref.manga_id
+    WHERE NOT EXISTS (
+        SELECT 1 FROM merged_chapter_fold
+        WHERE merged_chapter_fold.merge_id = merged_manga_ref.merge_id
+        AND merged_chapter_fold.part_chapter_number = chapter.remote_chapter_number
+    )
     GROUP BY merged_manga_ref.merge_id, chapter.remote_chapter_number
 ) AS G
 GROUP BY G.merge_id;

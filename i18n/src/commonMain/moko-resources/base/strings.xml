@@ -99,11 +99,17 @@
     <string name="auto_merge_manga_started">Searching your other sources for this manga. The notification shows what it links</string>
     <string name="chapter_no_content_yet">No content yet</string>
     <string name="choose_chapter_source_title">Choose chapter source</string>
+    <string name="choose_chapter_source_batch_title">Choose source for %1$d chapters</string>
     <string name="chapter_source_automatic">Automatic (best available)</string>
+    <string name="chapter_source_batch_count">%1$d of %2$d</string>
     <string name="action_find_another_source">Find another source</string>
     <string name="find_another_source_switched">Switched to %1$s</string>
     <string name="find_another_source_none_left">No other working source found</string>
+    <string name="find_another_source_progress">Finding another source (%1$d of %2$d)</string>
+    <string name="find_another_source_batch_result">Switched %1$d chapter(s), %2$d had no other source</string>
     <string name="action_start_over">Start over</string>
+    <string name="chapter_folded_parts">%1$d parts</string>
+    <string name="chapter_folded_parts_title">Folded parts</string>
     <string name="merged_source_ranking_title">Source ranking</string>
     <string name="merged_source_ranking_pin">Pin to top</string>
     <string name="merged_source_ranking_unpin">Unpin</string>

@@ -2,6 +2,7 @@ package mihon.domain.manga.interactor
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -23,10 +24,10 @@ class FindAnotherChapterSourceTest {
     private val sourceB = 2L
     private val sourceC = 3L
 
-    private fun chapter(mangaId: Long) = Chapter.create().copy(
-        id = mangaId,
+    private fun chapter(mangaId: Long, number: Double = chapterNumber) = Chapter.create().copy(
+        id = mangaId * 10 + number.toLong(),
         mangaId = mangaId,
-        chapterNumber = chapterNumber,
+        chapterNumber = number,
     )
 
     @Test
@@ -66,6 +67,7 @@ class FindAnotherChapterSourceTest {
             downloadManager = mockk(relaxed = true),
             autoMergeLibraryForLatestUpdates = mockk(relaxed = true),
             verifyMergedChapterPages = verifyMergedChapterPages,
+            foldMergedChapterParts = mockk(relaxed = true),
         )
 
         val aToB = findAnotherChapterSource.await(mergeId, chapterNumber, currentMangaId = sourceA)
@@ -75,5 +77,218 @@ class FindAnotherChapterSourceTest {
         val bToC = findAnotherChapterSource.await(mergeId, chapterNumber, currentMangaId = sourceB)
         bToC shouldBe FindAnotherChapterSource.Result.Switched(sourceC, chapter(sourceC))
         rejected shouldBe setOf(sourceA, sourceB)
+    }
+
+    @Test
+    fun `batch skips the wide search when every chapter's linked sources already work`() = runTest {
+        val chapterOne = 1.0
+        val chapterTwo = 2.0
+        val rejectedByChapter = mutableMapOf<Double, MutableSet<Long>>()
+        val mangaMergeRepository = mockk<MangaMergeRepository>(relaxed = true)
+        coEvery { mangaMergeRepository.getChapterRejections(mergeId, any()) } answers {
+            rejectedByChapter.getOrPut(secondArg<Double>()) { mutableSetOf() }.toSet()
+        }
+        coEvery { mangaMergeRepository.addChapterRejection(mergeId, any(), any(), any()) } answers {
+            rejectedByChapter.getOrPut(secondArg<Double>()) { mutableSetOf() } += thirdArg<Long>()
+        }
+
+        val getMergedReferencesById = mockk<GetMergedReferencesById>()
+        coEvery { getMergedReferencesById.await(mergeId) } returns listOf(sourceA, sourceB).map {
+            MergedMangaReference(
+                id = it,
+                mergeId = mergeId,
+                mangaId = it,
+                getChapterUpdates = true,
+                isInfoManga = false,
+            )
+        }
+
+        val getChaptersByMangaId = mockk<GetChaptersByMangaId>()
+        coEvery { getChaptersByMangaId.await(any()) } answers {
+            val mangaId = firstArg<Long>()
+            listOf(chapter(mangaId, chapterOne), chapter(mangaId, chapterTwo))
+        }
+
+        val verifyMergedChapterPages = mockk<VerifyMergedChapterPages>()
+        coEvery { verifyMergedChapterPages.await(any(), any()) } returns true
+
+        val autoMergeLibraryForLatestUpdates = mockk<AutoMergeLibraryForLatestUpdates>(relaxed = true)
+        val findAnotherChapterSource = FindAnotherChapterSource(
+            mangaMergeRepository = mangaMergeRepository,
+            getManga = mockk<GetManga>(relaxed = true),
+            getMergedReferencesById = getMergedReferencesById,
+            getChaptersByMangaId = getChaptersByMangaId,
+            rankMergedSources = RankMergedSources(),
+            selectNextChapterSourceCandidate = SelectNextChapterSourceCandidate(),
+            sourceManager = mockk<SourceManager>(relaxed = true),
+            downloadManager = mockk(relaxed = true),
+            autoMergeLibraryForLatestUpdates = autoMergeLibraryForLatestUpdates,
+            verifyMergedChapterPages = verifyMergedChapterPages,
+            foldMergedChapterParts = mockk(relaxed = true),
+        )
+
+        val progress = mutableListOf<Pair<Int, Int>>()
+        val result = findAnotherChapterSource.awaitBatch(
+            mergeId,
+            listOf(
+                FindAnotherChapterSource.BatchItem(chapterOne, currentMangaId = sourceA),
+                FindAnotherChapterSource.BatchItem(chapterTwo, currentMangaId = sourceA),
+            ),
+        ) { done, total -> progress += done to total }
+
+        result shouldBe FindAnotherChapterSource.BatchResult(switched = 2, failed = emptyList())
+        progress shouldBe listOf(1 to 2, 2 to 2)
+        coVerify(exactly = 0) { autoMergeLibraryForLatestUpdates.await(any(), any()) }
+    }
+
+    @Test
+    fun `batch runs the wide search at most once and never drops a chapter that found nothing`() = runTest {
+        val chapterOne = 1.0
+        val chapterTwo = 2.0
+        val chapterThree = 3.0
+        val rejectedByChapter = mutableMapOf<Double, MutableSet<Long>>()
+        val mangaMergeRepository = mockk<MangaMergeRepository>(relaxed = true)
+        coEvery { mangaMergeRepository.getChapterRejections(mergeId, any()) } answers {
+            rejectedByChapter.getOrPut(secondArg<Double>()) { mutableSetOf() }.toSet()
+        }
+        coEvery { mangaMergeRepository.addChapterRejection(mergeId, any(), any(), any()) } answers {
+            rejectedByChapter.getOrPut(secondArg<Double>()) { mutableSetOf() } += thirdArg<Long>()
+        }
+
+        val linkedSourceIds = mutableListOf(sourceA, sourceB)
+        val getMergedReferencesById = mockk<GetMergedReferencesById>()
+        coEvery { getMergedReferencesById.await(mergeId) } answers {
+            linkedSourceIds.map {
+                MergedMangaReference(
+                    id = it,
+                    mergeId = mergeId,
+                    mangaId = it,
+                    getChapterUpdates = true,
+                    isInfoManga = false,
+                )
+            }
+        }
+
+        val allChapters = listOf(chapterOne, chapterTwo, chapterThree)
+        val chaptersBySource = mapOf(
+            sourceA to allChapters.map { chapter(sourceA, it) },
+            sourceB to allChapters.map { chapter(sourceB, it) },
+            sourceC to listOf(chapterTwo, chapterThree).map { chapter(sourceC, it) },
+        )
+        val getChaptersByMangaId = mockk<GetChaptersByMangaId>()
+        coEvery { getChaptersByMangaId.await(any()) } answers { chaptersBySource.getValue(firstArg<Long>()) }
+
+        val verifyMergedChapterPages = mockk<VerifyMergedChapterPages>()
+        coEvery { verifyMergedChapterPages.await(sourceB, match { it.chapterNumber == chapterOne }) } returns true
+        coEvery { verifyMergedChapterPages.await(sourceB, match { it.chapterNumber == chapterTwo }) } returns false
+        coEvery { verifyMergedChapterPages.await(sourceB, match { it.chapterNumber == chapterThree }) } returns false
+        coEvery { verifyMergedChapterPages.await(sourceC, match { it.chapterNumber == chapterTwo }) } returns true
+        coEvery { verifyMergedChapterPages.await(sourceC, match { it.chapterNumber == chapterThree }) } returns false
+
+        val autoMergeLibraryForLatestUpdates = mockk<AutoMergeLibraryForLatestUpdates>()
+        coEvery { autoMergeLibraryForLatestUpdates.await(mergeId, any()) } answers {
+            linkedSourceIds += sourceC
+            AutoMergeLibraryForLatestUpdates.Result(mergedManga = emptyList(), sourcesAdded = 1)
+        }
+
+        val findAnotherChapterSource = FindAnotherChapterSource(
+            mangaMergeRepository = mangaMergeRepository,
+            getManga = mockk<GetManga>(relaxed = true),
+            getMergedReferencesById = getMergedReferencesById,
+            getChaptersByMangaId = getChaptersByMangaId,
+            rankMergedSources = RankMergedSources(),
+            selectNextChapterSourceCandidate = SelectNextChapterSourceCandidate(),
+            sourceManager = mockk<SourceManager>(relaxed = true),
+            downloadManager = mockk(relaxed = true),
+            autoMergeLibraryForLatestUpdates = autoMergeLibraryForLatestUpdates,
+            verifyMergedChapterPages = verifyMergedChapterPages,
+            foldMergedChapterParts = mockk(relaxed = true),
+        )
+
+        val progress = mutableListOf<Pair<Int, Int>>()
+        val result = findAnotherChapterSource.awaitBatch(
+            mergeId,
+            listOf(
+                FindAnotherChapterSource.BatchItem(chapterOne, currentMangaId = sourceA),
+                FindAnotherChapterSource.BatchItem(chapterTwo, currentMangaId = sourceA),
+                FindAnotherChapterSource.BatchItem(chapterThree, currentMangaId = sourceA),
+            ),
+        ) { done, total -> progress += done to total }
+
+        result shouldBe FindAnotherChapterSource.BatchResult(switched = 2, failed = listOf(chapterThree))
+        progress shouldBe listOf(1 to 3, 2 to 3, 3 to 3)
+        coVerify(exactly = 1) { autoMergeLibraryForLatestUpdates.await(mergeId, any()) }
+    }
+
+    @Test
+    fun `batch processes a base chapter before its own split part and counts the folded part as covered`() = runTest {
+        val base = 89.0
+        val part = 89.1
+        fun splitChapter(mangaId: Long, number: Double) = Chapter.create().copy(
+            id = mangaId * 1000 + (number * 10).toLong(),
+            mangaId = mangaId,
+            chapterNumber = number,
+        )
+        val rejectedByChapter = mutableMapOf<Double, MutableSet<Long>>()
+        val mangaMergeRepository = mockk<MangaMergeRepository>(relaxed = true)
+        coEvery { mangaMergeRepository.getChapterRejections(mergeId, any()) } answers {
+            rejectedByChapter.getOrPut(secondArg<Double>()) { mutableSetOf() }.toSet()
+        }
+        coEvery { mangaMergeRepository.addChapterRejection(mergeId, any(), any(), any()) } answers {
+            rejectedByChapter.getOrPut(secondArg<Double>()) { mutableSetOf() } += thirdArg<Long>()
+        }
+
+        val getMergedReferencesById = mockk<GetMergedReferencesById>()
+        coEvery { getMergedReferencesById.await(mergeId) } returns listOf(sourceA, sourceB).map {
+            MergedMangaReference(
+                id = it,
+                mergeId = mergeId,
+                mangaId = it,
+                getChapterUpdates = true,
+                isInfoManga = false,
+            )
+        }
+
+        val getChaptersByMangaId = mockk<GetChaptersByMangaId>()
+        coEvery { getChaptersByMangaId.await(sourceA) } returns listOf(splitChapter(sourceA, base))
+        coEvery { getChaptersByMangaId.await(sourceB) } returns listOf(
+            splitChapter(sourceB, base),
+            splitChapter(sourceB, part),
+        )
+
+        val verifyMergedChapterPages = mockk<VerifyMergedChapterPages>()
+        coEvery { verifyMergedChapterPages.await(any(), any()) } returns true
+
+        val foldMergedChapterParts = mockk<FoldMergedChapterParts>()
+        coEvery { foldMergedChapterParts.await(mergeId, base, sourceB) } returns setOf(part)
+
+        val autoMergeLibraryForLatestUpdates = mockk<AutoMergeLibraryForLatestUpdates>(relaxed = true)
+        val findAnotherChapterSource = FindAnotherChapterSource(
+            mangaMergeRepository = mangaMergeRepository,
+            getManga = mockk<GetManga>(relaxed = true),
+            getMergedReferencesById = getMergedReferencesById,
+            getChaptersByMangaId = getChaptersByMangaId,
+            rankMergedSources = RankMergedSources(),
+            selectNextChapterSourceCandidate = SelectNextChapterSourceCandidate(),
+            sourceManager = mockk<SourceManager>(relaxed = true),
+            downloadManager = mockk(relaxed = true),
+            autoMergeLibraryForLatestUpdates = autoMergeLibraryForLatestUpdates,
+            verifyMergedChapterPages = verifyMergedChapterPages,
+            foldMergedChapterParts = foldMergedChapterParts,
+        )
+
+        val progress = mutableListOf<Pair<Int, Int>>()
+        val result = findAnotherChapterSource.awaitBatch(
+            mergeId,
+            // The part is listed before its base, but the base must still be tried first.
+            listOf(
+                FindAnotherChapterSource.BatchItem(part, currentMangaId = sourceA),
+                FindAnotherChapterSource.BatchItem(base, currentMangaId = sourceA),
+            ),
+        ) { done, total -> progress += done to total }
+
+        result shouldBe FindAnotherChapterSource.BatchResult(switched = 1, failed = emptyList())
+        progress shouldBe listOf(1 to 2, 2 to 2)
+        coVerify(exactly = 0) { autoMergeLibraryForLatestUpdates.await(any(), any()) }
     }
 }

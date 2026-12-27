@@ -1,0 +1,8 @@
+CREATE TABLE merged_chapter_fold(
+    merge_id INTEGER NOT NULL,
+    base_chapter_number REAL NOT NULL,
+    part_chapter_number REAL NOT NULL,
+    PRIMARY KEY(merge_id, base_chapter_number, part_chapter_number),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);

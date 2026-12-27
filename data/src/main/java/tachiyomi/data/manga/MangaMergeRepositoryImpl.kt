@@ -188,6 +188,33 @@ class MangaMergeRepositoryImpl(
         )
     }
 
+    override suspend fun getChapterFolds(mergeId: Long): Map<Double, Set<Double>> {
+        return database.merged_chapter_foldQueries
+            .getByMergeId(mergeId)
+            .awaitAsList()
+            .groupBy({ it.base_chapter_number }, { it.part_chapter_number })
+            .mapValues { (_, partNumbers) -> partNumbers.toSet() }
+    }
+
+    override suspend fun foldChapterParts(mergeId: Long, baseChapterNumber: Double, partChapterNumbers: Set<Double>) {
+        database.transaction {
+            partChapterNumbers.forEach { partChapterNumber ->
+                database.merged_chapter_foldQueries.insert(
+                    mergeId = mergeId,
+                    baseChapterNumber = baseChapterNumber,
+                    partChapterNumber = partChapterNumber,
+                )
+            }
+        }
+    }
+
+    override suspend fun clearChapterFold(mergeId: Long, baseChapterNumber: Double) {
+        database.merged_chapter_foldQueries.clearByMergeAndBase(
+            mergeId = mergeId,
+            baseChapterNumber = baseChapterNumber,
+        )
+    }
+
     private fun mapReference(
         id: Long,
         mergeId: Long,

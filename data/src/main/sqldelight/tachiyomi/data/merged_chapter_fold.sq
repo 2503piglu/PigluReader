@@ -1,0 +1,22 @@
+-- PigluReader customization: a merged manga's split-part chapter numbers (e.g. 89.1, 89.2) that are folded
+-- into their base chapter number (89) because the source picked for the base posts it whole. Recomputed
+-- from scratch every time a chapter's source is picked, switched or sent back to Automatic, so a part another
+-- source adds later is never folded by accident.
+CREATE TABLE merged_chapter_fold(
+    merge_id INTEGER NOT NULL,
+    base_chapter_number REAL NOT NULL,
+    part_chapter_number REAL NOT NULL,
+    PRIMARY KEY(merge_id, base_chapter_number, part_chapter_number),
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getByMergeId:
+SELECT base_chapter_number, part_chapter_number FROM merged_chapter_fold WHERE merge_id = :mergeId;
+
+insert:
+INSERT OR REPLACE INTO merged_chapter_fold(merge_id, base_chapter_number, part_chapter_number)
+VALUES (:mergeId, :baseChapterNumber, :partChapterNumber);
+
+clearByMergeAndBase:
+DELETE FROM merged_chapter_fold WHERE merge_id = :mergeId AND base_chapter_number = :baseChapterNumber;
