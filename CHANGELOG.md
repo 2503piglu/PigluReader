@@ -72,6 +72,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Load ahead only in the chapter being read so it loads sooner, and download an adjacent chapter's pages only near it ([@AntsyLich](https://github.com/AntsyLich))
 - Scroll smoothly with the mouse wheel in long strip, instead of jumping with each notch ([@AntsyLich](https://github.com/AntsyLich))
 - Scroll smoothly with the volume and arrow keys in long strip, and keep scrolling while one is held ([@AntsyLich](https://github.com/AntsyLich))
+- Let "Find another source" work on several selected merged manga chapters at once, instead of one at a time. Choose a source and it's applied to every selected chapter that has it; the rest are left as they are. "Find another source" in that dialog now steps through the selected chapters one by one, showing progress, and searches your other sources at most once for the whole batch instead of once per chapter. It ends with how many chapters switched and how many had no other source, and "Start over" retries only those
 
 ### Removed
 - Remove the Shizuku extension installer, which installed extensions without asking and is likely part of why Google Play Protect blocks PigluReader. If it was selected, the default installer is used instead

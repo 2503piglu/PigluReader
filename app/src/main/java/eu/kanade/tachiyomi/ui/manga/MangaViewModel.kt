@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
+import mihon.domain.manga.interactor.BuildChapterSourceBatchOptions
 import mihon.domain.manga.interactor.FindAnotherChapterSource
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
@@ -158,6 +159,7 @@ class MangaViewModel(
     private val coverCache: CoverCache,
     private val mangaMergeRepository: MangaMergeRepository,
     private val findAnotherChapterSource: FindAnotherChapterSource,
+    private val buildChapterSourceBatchOptions: BuildChapterSourceBatchOptions,
     private val rankMergedSources: RankMergedSources,
     private val getChaptersByMangaId: GetChaptersByMangaId,
 ) : ViewModel() {
@@ -639,7 +641,7 @@ class MangaViewModel(
             manga.source == MERGED_SOURCE_ID -> getMergedDownloadedChapterIds(this)
             else -> downloadManager.getDownloadedChapterIds(this, manga)
         }
-        val sourceOptionsByNumber = if (manga.source == MERGED_SOURCE_ID) {
+        val allSourceOptionsByNumber = if (manga.source == MERGED_SOURCE_ID) {
             buildChapterSourceOptions(this)
         } else {
             emptyMap()
@@ -660,10 +662,12 @@ class MangaViewModel(
                 else -> Download.State.NOT_DOWNLOADED
             }
 
+            val allSourceOptions = allSourceOptionsByNumber[chapter.chapterNumber].orEmpty()
             ChapterList.Item(
                 chapter = chapter,
                 downloadState = downloadState,
-                sourceOptions = sourceOptionsByNumber[chapter.chapterNumber].orEmpty(),
+                sourceOptions = allSourceOptions.takeIf { it.size > 1 }.orEmpty(),
+                allSourceOptions = allSourceOptions,
             )
         }
     }
@@ -677,7 +681,7 @@ class MangaViewModel(
             .toSet()
     }
 
-    /** Every linked source's copy of each chapter number that has more than one, for the "choose source" dialog. */
+    /** Every linked source's copy of each chapter number, for the "choose source" dialogs. */
     private suspend fun buildChapterSourceOptions(copies: List<Chapter>): Map<Double, List<ChapterSourceOption>> {
         val mangaById = copies.map { it.mangaId }.distinct()
             .mapNotNull { id -> getManga.await(id)?.let { id to it } }
@@ -694,10 +698,18 @@ class MangaViewModel(
                     )
                 }
             }
-            .filterValues { it.size > 1 }
     }
 
-    fun showChapterSourceDialog(item: ChapterList.Item) {
+    /** Shows the "choose source" dialog for [items]: the plain, single-chapter one for one, a batch one for several. */
+    fun showChapterSourceDialog(items: List<ChapterList.Item>) {
+        if (items.size == 1) {
+            showSingleChapterSourceDialog(items[0])
+        } else {
+            showBatchChapterSourceDialog(items)
+        }
+    }
+
+    private fun showSingleChapterSourceDialog(item: ChapterList.Item) {
         viewModelScope.launch {
             val pickedMangaId = mangaMergeRepository.getChapterPicks(mangaId)[item.chapter.chapterNumber]
             dialog.value = Dialog.ChapterSource(
@@ -706,6 +718,21 @@ class MangaViewModel(
                 pickedMangaId,
                 item.chapter.mangaId,
             )
+        }
+    }
+
+    private fun showBatchChapterSourceDialog(items: List<ChapterList.Item>) {
+        viewModelScope.launch {
+            val picks = mangaMergeRepository.getChapterPicks(mangaId)
+            val allOptionsByChapter = items.associate { it.chapter.chapterNumber to it.allSourceOptions }
+            val availableMangaIdsByChapter = allOptionsByChapter.mapValues { (_, options) ->
+                options.mapTo(mutableSetOf()) { it.mangaId }
+            }
+            val currentMangaIdByChapter = items.associate { item ->
+                item.chapter.chapterNumber to (picks[item.chapter.chapterNumber] ?: item.chapter.mangaId)
+            }
+            val sourceOptions = buildChapterSourceBatchOptions.await(allOptionsByChapter)
+            dialog.value = Dialog.ChapterSourceBatch(availableMangaIdsByChapter, currentMangaIdByChapter, sourceOptions)
         }
     }
 
@@ -721,6 +748,23 @@ class MangaViewModel(
         }
     }
 
+    /** Applies [pickedMangaId] to every chapter in [availableMangaIdsByChapter] that source has a copy of. */
+    fun chooseChapterSourceForChapters(availableMangaIdsByChapter: Map<Double, Set<Long>>, pickedMangaId: Long) {
+        viewModelScope.launch {
+            availableMangaIdsByChapter.forEach { (chapterNumber, mangaIds) ->
+                if (pickedMangaId in mangaIds) {
+                    mangaMergeRepository.setChapterPick(
+                        mergeId = mangaId,
+                        chapterNumber = chapterNumber,
+                        mangaId = pickedMangaId,
+                    )
+                }
+            }
+            dismissDialog()
+            chapterPickRefresh.update { it + 1 }
+        }
+    }
+
     fun useAutomaticChapterSource(chapterNumber: Double) {
         viewModelScope.launch {
             mangaMergeRepository.clearChapterPick(mergeId = mangaId, chapterNumber = chapterNumber)
@@ -729,8 +773,16 @@ class MangaViewModel(
         }
     }
 
+    fun useAutomaticChapterSourceForChapters(chapterNumbers: Collection<Double>) {
+        viewModelScope.launch {
+            chapterNumbers.forEach { mangaMergeRepository.clearChapterPick(mergeId = mangaId, chapterNumber = it) }
+            dismissDialog()
+            chapterPickRefresh.update { it + 1 }
+        }
+    }
+
     /**
-     * PigluReader customization: tries the next-best ranked linked source for [item]'s chapter, then the user's
+     * PigluReader customization: tries the next-best ranked linked source for [chapterNumber], then the user's
      * other enabled sources once every linked one has been tried, proving its pages load before switching.
      */
     fun findAnotherSourceForChapter(chapterNumber: Double, currentMangaId: Long) {
@@ -762,6 +814,42 @@ class MangaViewModel(
                         findAnotherSourceForChapter(chapterNumber, currentMangaId)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * PigluReader customization: the batch form of [findAnotherSourceForChapter], for several selected chapters
+     * at once. Tries every chapter's linked sources first, then the wide search across the user's other enabled
+     * sources runs at most once for the whole batch, and ends with one snackbar saying how many of
+     * [currentMangaIdByChapter]'s chapters switched and how many didn't. "Start over" retries only the chapters
+     * that didn't.
+     */
+    fun findAnotherSourceForChapters(currentMangaIdByChapter: Map<Double, Long>) {
+        viewModelScope.launch {
+            val items = currentMangaIdByChapter.map { (chapterNumber, currentMangaId) ->
+                FindAnotherChapterSource.BatchItem(chapterNumber, currentMangaId)
+            }
+            dialog.value = Dialog.FindAnotherSourceProgress(done = 0, total = items.size)
+            val result = findAnotherChapterSource.awaitBatch(mangaId, items) { done, total ->
+                dialog.value = Dialog.FindAnotherSourceProgress(done, total)
+            }
+            dismissDialog()
+            if (result.switched > 0) chapterPickRefresh.update { it + 1 }
+            val startOverLabel = context.stringResource(MR.strings.action_start_over)
+                .takeIf { result.failed.isNotEmpty() }
+            val snackbarResult = snackbarHostState.showSnackbar(
+                message = context.stringResource(
+                    MR.strings.find_another_source_batch_result,
+                    result.switched,
+                    result.failed.size,
+                ),
+                actionLabel = startOverLabel,
+            )
+            if (snackbarResult == SnackbarResult.ActionPerformed) {
+                val retryMangaIdByChapter = result.failed.associateWith { currentMangaIdByChapter.getValue(it) }
+                retryMangaIdByChapter.keys.forEach { findAnotherChapterSource.startOver(mangaId, it) }
+                findAnotherSourceForChapters(retryMangaIdByChapter)
             }
         }
     }
@@ -1331,6 +1419,20 @@ class MangaViewModel(
             val pickedMangaId: Long?,
             val shownMangaId: Long,
         ) : Dialog
+        /**
+         * The "choose source" dialog for several selected chapters at once.
+         * @param availableMangaIdsByChapter each selected chapter number, and the linked sources that have a copy
+         * of it - which chapters picking a source in [sourceOptions] applies to.
+         * @param currentMangaIdByChapter each selected chapter number's current pick (or shown copy, if none),
+         * the source "find another source" tries to move it away from.
+         */
+        data class ChapterSourceBatch(
+            val availableMangaIdsByChapter: Map<Double, Set<Long>>,
+            val currentMangaIdByChapter: Map<Double, Long>,
+            val sourceOptions: List<BuildChapterSourceBatchOptions.Option>,
+        ) : Dialog
+        /** Shown while "find another source" works through a batch's chapters one by one. */
+        data class FindAnotherSourceProgress(val done: Int, val total: Int) : Dialog
         data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
@@ -1486,7 +1588,10 @@ sealed class ChapterList {
         val chapter: Chapter,
         val downloadState: Download.State,
         val selected: Boolean = false,
+        /** The linked sources' copies, only set when there's more than one, for the single-chapter dialog. */
         val sourceOptions: List<ChapterSourceOption> = emptyList(),
+        /** Every linked source's copy, even when there's only one, for the batch dialog's per-source counts. */
+        val allSourceOptions: List<ChapterSourceOption> = emptyList(),
     ) : ChapterList() {
         val id = chapter.id
         val isDownloaded = downloadState == Download.State.DOWNLOADED

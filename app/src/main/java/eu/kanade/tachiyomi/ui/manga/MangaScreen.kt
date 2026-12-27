@@ -26,8 +26,10 @@ import eu.kanade.presentation.manga.ChapterSettingsDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
+import eu.kanade.presentation.manga.components.ChapterSourceBatchDialog
 import eu.kanade.presentation.manga.components.ChapterSourceDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
+import eu.kanade.presentation.manga.components.FindAnotherSourceProgressDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.MergedSourceRankingDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
@@ -318,6 +320,23 @@ fun MangaScreen(
                     )
                 },
             )
+        }
+        is MangaViewModel.Dialog.ChapterSourceBatch -> {
+            ChapterSourceBatchDialog(
+                totalChapters = dialog.availableMangaIdsByChapter.size,
+                sourceOptions = dialog.sourceOptions,
+                onDismissRequest = onDismissRequest,
+                onChoose = { viewModel.chooseChapterSourceForChapters(dialog.availableMangaIdsByChapter, it) },
+                onUseAutomatic = {
+                    viewModel.useAutomaticChapterSourceForChapters(dialog.availableMangaIdsByChapter.keys)
+                },
+                onFindAnotherSource = {
+                    viewModel.findAnotherSourceForChapters(dialog.currentMangaIdByChapter)
+                },
+            )
+        }
+        is MangaViewModel.Dialog.FindAnotherSourceProgress -> {
+            FindAnotherSourceProgressDialog(done = dialog.done, total = dialog.total)
         }
         is MangaViewModel.Dialog.SourceRanking -> {
             MergedSourceRankingDialog(
