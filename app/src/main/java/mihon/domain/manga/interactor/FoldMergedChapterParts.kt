@@ -5,6 +5,7 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetMergedReferencesById
 import tachiyomi.domain.manga.repository.MangaMergeRepository
+import kotlin.math.floor
 
 /**
  * PigluReader customization: when a merged manga's chapter [baseChapterNumber] is picked, switched or sent back
@@ -47,6 +48,7 @@ class FoldMergedChapterParts(
     }
 
     private fun Chapter.isPartOf(baseChapterNumber: Double): Boolean {
-        return chapterNumber > baseChapterNumber && chapterNumber < baseChapterNumber + 1
+        val nextWholeChapterNumber = floor(baseChapterNumber) + 1
+        return chapterNumber > baseChapterNumber && chapterNumber < nextWholeChapterNumber
     }
 }

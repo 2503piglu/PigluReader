@@ -1,0 +1,8 @@
+-- PigluReader customization: an earlier version of FoldMergedChapterParts could fold a chapter number one whole
+-- number too far whenever base_chapter_number wasn't itself a whole number (e.g. picking a source for 112.7
+-- could wrongly fold in 113 and 113.1-113.6, hiding a real chapter). Removes any row that no longer qualifies as
+-- a split part under the fixed rule, so a chapter wrongly hidden this way comes back without picking a source
+-- again.
+DELETE FROM merged_chapter_fold
+WHERE part_chapter_number <= base_chapter_number
+   OR part_chapter_number >= CAST(base_chapter_number AS INTEGER) + 1;
