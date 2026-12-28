@@ -82,6 +82,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Fixed
+- Fix a merged manga's chapter folding hiding a whole chapter number of its own, when the chapter whose source you changed had a fractional number like 112.7. Only the chapters between it and the next whole number are folded now, and any chapter wrongly hidden this way before comes back on its own, without picking a source again
+- Fix the folded-parts label on a merged manga's chapter reading "1 parts" instead of "1 part", and running into the date when there's nothing else on the row before it
 - Fix extension updates asking you to confirm every single one again, the same way "Install all extensions" already installs quietly. Updates, and new installs you confirm once, now go in without asking again
 - Fix reading a merged manga chapter after chapter staying on one source, skipping chapters only other sources have and loading pages online when another source's copy is already downloaded. Reading now follows the merged manga's own chapter list, opens the downloaded copy where there is one, and marks every source's copy of a finished chapter as read
 - Fix History listing a merged manga once per source and opening the source you last read from. It now shows one entry per merged manga, which opens the merged manga

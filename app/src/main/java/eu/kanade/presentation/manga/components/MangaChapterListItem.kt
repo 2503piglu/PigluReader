@@ -43,6 +43,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
 
@@ -152,7 +153,7 @@ fun MangaChapterListItem(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (readProgress != null || scanlator != null) DotSeparatorText()
+                            if (readProgress != null || scanlator != null || foldedPartsCount > 0) DotSeparatorText()
                         }
                         if (readProgress != null) {
                             Text(
@@ -161,7 +162,7 @@ fun MangaChapterListItem(
                                 overflow = TextOverflow.Ellipsis,
                                 color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
                             )
-                            if (scanlator != null) DotSeparatorText()
+                            if (scanlator != null || foldedPartsCount > 0) DotSeparatorText()
                         }
                         if (scanlator != null) {
                             Text(
@@ -173,7 +174,11 @@ fun MangaChapterListItem(
                         }
                         if (foldedPartsCount > 0) {
                             Text(
-                                text = stringResource(MR.strings.chapter_folded_parts, foldedPartsCount),
+                                text = pluralStringResource(
+                                    resource = MR.plurals.chapter_folded_parts,
+                                    count = foldedPartsCount,
+                                    foldedPartsCount,
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.primary,

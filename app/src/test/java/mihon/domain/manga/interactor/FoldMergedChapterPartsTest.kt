@@ -105,4 +105,23 @@ class FoldMergedChapterPartsTest {
         val secondFold = interactor.await(mergeId, baseChapterNumber, newMangaId = sourceWhole)
         secondFold shouldBe setOf(89.1, 89.2)
     }
+
+    @Test
+    fun `a fractional base chapter never folds the next whole chapter or its own parts`() = runTest {
+        val fractionalBase = 112.7
+        val chaptersBySource = mapOf(
+            sourceSplit to listOf(
+                chapter(sourceSplit, 112.5),
+                chapter(sourceSplit, 112.6),
+                chapter(sourceSplit, fractionalBase),
+                chapter(sourceSplit, 112.8),
+                chapter(sourceSplit, 113.0),
+                chapter(sourceSplit, 113.3),
+            ),
+            sourceWhole to listOf(chapter(sourceWhole, fractionalBase)),
+        )
+        val folded = interactor(chaptersBySource).await(mergeId, fractionalBase, newMangaId = sourceWhole)
+
+        folded shouldBe setOf(112.8)
+    }
 }

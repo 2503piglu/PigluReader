@@ -20,6 +20,11 @@
         <item quantity="other">%d categories</item>
     </plurals>
 
+    <plurals name="chapter_folded_parts">
+        <item quantity="one">%d part</item>
+        <item quantity="other">%d parts</item>
+    </plurals>
+
     <plurals name="next_unread_chapters">
         <item quantity="one">Next unread chapter</item>
         <item quantity="other">Next %d unread chapters</item>
