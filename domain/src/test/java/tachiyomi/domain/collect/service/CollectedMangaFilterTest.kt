@@ -45,7 +45,9 @@ class CollectedMangaFilterTest {
         manga("C", chapters = 200, genres = listOf("Drama"), status = 2, type = "Manga", isInLibrary = true)
     private val all = listOf(a, b, c)
 
-    private fun CollectedMangaFilter.titles(found: Set<String>? = null) = apply(all, found).joinToString("") { it.title }
+    private fun CollectedMangaFilter.titles(found: Set<String>? = null) = apply(all, found).joinToString("") {
+        it.title
+    }
 
     @Test
     fun `manga without a number are last in both directions`() {
