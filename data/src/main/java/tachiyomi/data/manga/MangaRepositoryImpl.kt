@@ -96,6 +96,7 @@ class MangaRepositoryImpl(
             val counts = countsByMergeId[item.id] ?: return@map item
             item.copy(
                 totalChapters = counts.totalCount,
+                wholeChapters = counts.wholeChapterCount,
                 readCount = counts.readCount,
                 bookmarkCount = counts.bookmarkCount,
                 latestUpload = counts.latestUpload?.let { Instant.fromEpochMilliseconds(it) },

@@ -44,6 +44,7 @@ import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.stats.StatsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
+import mihon.feature.collected.CollectedSourceScreen
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.list.MigrationListScreen
 import mihon.feature.support.SupportUsScreen
@@ -93,6 +94,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
         LocalAssistContentManager.current.Provide(route) {
             BrowseSourceScreen(route.sourceId, route.listingQuery)
         }
+    }
+    entry<CollectedSourceRoute> { route ->
+        CollectedSourceScreen(route.sourceId, route.sortByTotalChapters)
     }
     entry<ExtensionDetailsRoute> { route ->
         ExtensionDetailsScreen(route.pkgName)

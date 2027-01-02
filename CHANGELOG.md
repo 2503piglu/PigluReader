@@ -12,6 +12,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Added
+- Add "Collect details" to a source's menu. It goes through everything that one source lists, in the background and only when you start it, and saves each manga's details as text. The saved list works without internet: sort it by total chapters, newest update, days between chapters, popularity or name, filter it by genre, status, type and number of chapters, and search in the saved text. It can be paused, stopped, carried on, refreshed and deleted
+- Add "Total chapters" to what a source can be sorted by, which opens that source's saved list
 - Add "Auto-merge this manga" to a manga's menu, to search your other sources for just that manga instead of the whole library
 - Add "Repair read progress" in Settings > Advanced, which marks chapters read or unread again from your downloads and reading history, and lists every change before applying it
 - Bundle the Keiyoushi extension repository by default, so sources are available right after install without adding a repo manually

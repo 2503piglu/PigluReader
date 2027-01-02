@@ -2,6 +2,7 @@ CREATE VIEW libraryView AS
 SELECT
     M.*,
     coalesce(C.total, 0) AS totalCount,
+    coalesce(C.wholeChapterCount, 0) AS wholeChapterCount,
     coalesce(C.readCount, 0) AS readCount,
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
@@ -29,6 +30,10 @@ LEFT JOIN (
     SELECT
         chapter.manga_id,
         count(*) AS total,
+        -- Parts like 127.1 count as chapter 127, and a chapter without a number as one of its own
+        count(DISTINCT CASE
+            WHEN chapter.remote_chapter_number >= 0 THEN CAST(chapter.remote_chapter_number AS INTEGER)
+        END) + count(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 END) AS wholeChapterCount,
         sum(user_read) AS readCount,
         max(chapter.remote_date_upload) AS latestUpload,
         max(chapter.state_date_fetch) AS fetchedAt,
@@ -57,6 +62,6 @@ SELECT
     remote_genre, remote_status, remote_cover, remote_update_strategy, remote_memo,
     user_favorite_at, user_notes, user_reader_flags, user_chapter_flags,
     state_chapter_last_update, state_chapter_next_update, state_chapter_fetch_interval,
-    state_cover_last_modified, state_initialized, totalCount, readCount, latestUpload,
+    state_cover_last_modified, state_initialized, totalCount, wholeChapterCount, readCount, latestUpload,
     chapterFetchedAt, lastRead, bookmarkCount, categories
 FROM libraryView;

@@ -33,6 +33,7 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.browse.BrowseSourceContent
 import eu.kanade.presentation.browse.MissingSourceScreen
 import eu.kanade.presentation.browse.components.BrowseSourceToolbar
+import eu.kanade.presentation.browse.components.CollectDetailsDialog
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
@@ -41,6 +42,7 @@ import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mihon.core.navigation.CategoryRoute
+import mihon.core.navigation.CollectedSourceRoute
 import mihon.core.navigation.LocalAssistUrl
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaRoute
@@ -112,6 +114,12 @@ fun BrowseSourceScreen(
         )
     }
 
+    val onCollectDetailsClick: (Boolean) -> Unit = { sortByTotalChapters ->
+        viewModel.openCollectedDetails(sortByTotalChapters) {
+            navigator.push(CollectedSourceRoute(sourceId, sortByTotalChapters))
+        }
+    }
+
     LaunchedEffect(source) {
         setAssistUrl((source as? HttpSource)?.getHomeUrl())
     }
@@ -134,6 +142,7 @@ fun BrowseSourceScreen(
                     onHelpClick = onHelpClick,
                     onSettingsClick = { navigator.push(SourcePreferencesRoute(sourceId)) },
                     onSearch = viewModel::search,
+                    onCollectDetailsClick = { onCollectDetailsClick(false) }.takeIf { source !is LocalSource },
                 )
 
                 Row(
@@ -217,14 +226,7 @@ fun BrowseSourceScreen(
             onMangaClick = { navigator.push(MangaRoute(it.id, true)) },
             onMangaLongClick = { manga ->
                 scope.launch(Dispatchers.IO) {
-                    val duplicates = viewModel.getDuplicateLibraryManga(manga)
-                    when {
-                        manga.favorite -> viewModel.setDialog(BrowseSourceViewModel.Dialog.RemoveManga(manga))
-                        duplicates.isNotEmpty() -> viewModel.setDialog(
-                            BrowseSourceViewModel.Dialog.AddDuplicateManga(manga, duplicates),
-                        )
-                        else -> viewModel.addFavorite(manga)
-                    }
+                    viewModel.addOrAskAbout(manga)
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             },
@@ -240,8 +242,38 @@ fun BrowseSourceScreen(
                 onReset = viewModel::resetFilters,
                 onFilter = { viewModel.search(filters = state.filters) },
                 onUpdate = viewModel::setFilters,
+                onTotalChaptersClick = { onCollectDetailsClick(true) }.takeIf { source !is LocalSource },
             )
         }
+        is BrowseSourceViewModel.Dialog.CollectDetails -> {
+            CollectDetailsDialog(
+                sourceName = source.name,
+                isForTotalChapters = dialog.sortByTotalChapters,
+                onDismissRequest = onDismissRequest,
+                onConfirm = {
+                    viewModel.collectDetails {
+                        navigator.push(CollectedSourceRoute(sourceId, dialog.sortByTotalChapters))
+                    }
+                },
+            )
+        }
+        else -> BrowseSourceMangaDialogs(viewModel, dialog, onDismissRequest)
+    }
+
+    ResultEffect<BrowseSearchEvent> {
+        if (it.genre) viewModel.searchGenre(it.query) else viewModel.search(it.query)
+    }
+}
+
+/** The dialogs about adding a manga to the library or removing it, for every screen that lists a source's manga. */
+@Composable
+fun BrowseSourceMangaDialogs(
+    viewModel: BrowseSourceViewModel,
+    dialog: BrowseSourceViewModel.Dialog?,
+    onDismissRequest: () -> Unit,
+) {
+    val navigator = LocalNavigator.current
+    when (dialog) {
         is BrowseSourceViewModel.Dialog.AddDuplicateManga -> {
             DuplicateMangaDialog(
                 duplicates = dialog.duplicates,
@@ -282,10 +314,6 @@ fun BrowseSourceScreen(
             )
         }
         else -> {}
-    }
-
-    ResultEffect<BrowseSearchEvent> {
-        if (it.genre) viewModel.searchGenre(it.query) else viewModel.search(it.query)
     }
 }
 

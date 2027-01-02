@@ -1,0 +1,107 @@
+import kotlin.Boolean;
+
+-- PigluReader customization: what was collected from the sources the user asked for. It's apart from manga and
+-- chapter, so thousands of manga from one source never slow down the library.
+CREATE TABLE collected_source(
+    source_id INTEGER NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL, -- CollectedSource.Status
+    step TEXT NOT NULL, -- CollectedSource.Step
+    page INTEGER NOT NULL,
+    is_refresh INTEGER AS Boolean NOT NULL,
+    started_at INTEGER NOT NULL,
+    collected_at INTEGER
+);
+
+-- The long texts are last, so going through a source's rows doesn't read them
+CREATE TABLE collected_manga(
+    source_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    read_state INTEGER NOT NULL, -- 0 waiting for its details, 1 read, 2 failed
+    tries INTEGER NOT NULL DEFAULT 0,
+    listed_at INTEGER NOT NULL,
+    read_at INTEGER,
+    popular_rank INTEGER,
+    total_chapters INTEGER,
+    newest_chapter REAL,
+    newest_chapter_at INTEGER,
+    first_chapter_at INTEGER,
+    usual_days_between REAL,
+    status INTEGER NOT NULL DEFAULT 0,
+    type TEXT,
+    title TEXT NOT NULL,
+    author TEXT,
+    artist TEXT,
+    cover TEXT,
+    link TEXT,
+    genres TEXT,
+    missing_chapters TEXT,
+    scanlators TEXT,
+    other_titles TEXT,
+    memo TEXT NOT NULL,
+    description TEXT,
+    PRIMARY KEY(source_id, url),
+    FOREIGN KEY(source_id) REFERENCES collected_source(source_id)
+    ON DELETE CASCADE
+);
+
+-- Counts parts like 127.1 as chapter 127 for the total chapters sort
+DROP VIEW IF EXISTS libraryView;
+
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.wholeChapterCount, 0) AS wholeChapterCount,
+    coalesce(C.readCount, 0) AS readCount,
+    C.latestUpload AS latestUpload,
+    C.fetchedAt AS chapterFetchedAt,
+    -- Joining history to every chapter is the slowest part of the query, and only entries with excluded
+    -- scanlators need the chapters to leave theirs out
+    CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
+    THEN (
+        SELECT max(history.read_at)
+        FROM history
+        JOIN chapter
+        ON chapter.id = history.chapter_id
+        WHERE history.manga_id = M.id
+        AND NOT EXISTS (
+            SELECT 0 FROM excluded_scanlator
+            WHERE excluded_scanlator.manga_id = M.id
+            AND excluded_scanlator.scanlator = chapter.remote_scanlator
+        )
+    )
+    ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
+    END AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(MC.categories, '0') AS categories
+FROM manga M
+LEFT JOIN (
+    SELECT
+        chapter.manga_id,
+        count(*) AS total,
+        -- Parts like 127.1 count as chapter 127, and a chapter without a number as one of its own
+        count(DISTINCT CASE
+            WHEN chapter.remote_chapter_number >= 0 THEN CAST(chapter.remote_chapter_number AS INTEGER)
+        END) + count(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 END) AS wholeChapterCount,
+        sum(user_read) AS readCount,
+        max(chapter.remote_date_upload) AS latestUpload,
+        max(chapter.state_date_fetch) AS fetchedAt,
+        sum(chapter.user_bookmark) AS bookmarkCount
+    FROM chapter
+    LEFT JOIN excluded_scanlator
+    ON chapter.manga_id = excluded_scanlator.manga_id
+    AND chapter.remote_scanlator = excluded_scanlator.scanlator
+    WHERE excluded_scanlator.scanlator IS NULL
+    AND chapter.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+    GROUP BY chapter.manga_id
+) AS C
+ON M.id = C.manga_id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM manga_category
+    WHERE manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M.id
+WHERE M.user_favorite_at IS NOT NULL;

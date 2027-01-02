@@ -31,6 +31,10 @@ import tachiyomi.presentation.core.components.TriStateItem
 import tachiyomi.presentation.core.components.material.Button
 import tachiyomi.presentation.core.i18n.stringResource
 
+/**
+ * @param onTotalChaptersClick PigluReader customization: shown with what the source itself can sort by, or on its own
+ * when the source has no such list. Sources can't sort by it, so it never reaches the source's own filters.
+ */
 @Composable
 fun SourceFilterDialog(
     onDismissRequest: () -> Unit,
@@ -38,8 +42,10 @@ fun SourceFilterDialog(
     onReset: () -> Unit,
     onFilter: () -> Unit,
     onUpdate: (FilterList) -> Unit,
+    onTotalChaptersClick: (() -> Unit)? = null,
 ) {
     val updateFilters = { onUpdate(filters) }
+    val sortFilter = filters.firstOrNull { it is Filter.Sort }
 
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
         LazyColumn {
@@ -70,15 +76,38 @@ fun SourceFilterDialog(
                 HorizontalDivider()
             }
 
+            if (onTotalChaptersClick != null && sortFilter == null) {
+                item {
+                    TotalChaptersItem(onTotalChaptersClick)
+                }
+            }
+
             items(filters) {
-                FilterItem(it, updateFilters)
+                FilterItem(
+                    filter = it,
+                    onUpdate = updateFilters,
+                    onTotalChaptersClick = onTotalChaptersClick.takeIf { _ -> it === sortFilter },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FilterItem(filter: Filter<*>, onUpdate: () -> Unit) {
+private fun TotalChaptersItem(onClick: () -> Unit) {
+    SortItem(
+        label = stringResource(MR.strings.action_sort_total),
+        sortDescending = null,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun FilterItem(
+    filter: Filter<*>,
+    onUpdate: () -> Unit,
+    onTotalChaptersClick: (() -> Unit)? = null,
+) {
     when (filter) {
         is Filter.Header -> {
             HeadingItem(filter.name)
@@ -150,6 +179,7 @@ private fun FilterItem(filter: Filter<*>, onUpdate: () -> Unit) {
                             },
                         )
                     }
+                    if (onTotalChaptersClick != null) TotalChaptersItem(onTotalChaptersClick)
                 }
             }
         }

@@ -1,0 +1,196 @@
+import kotlin.Boolean;
+
+-- PigluReader customization: what was collected from the sources the user asked for. It's apart from manga and
+-- chapter, so thousands of manga from one source never slow down the library.
+CREATE TABLE collected_source(
+    source_id INTEGER NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL, -- CollectedSource.Status
+    step TEXT NOT NULL, -- CollectedSource.Step
+    page INTEGER NOT NULL,
+    is_refresh INTEGER AS Boolean NOT NULL,
+    started_at INTEGER NOT NULL,
+    collected_at INTEGER
+);
+
+-- The long texts are last, so going through a source's rows doesn't read them
+CREATE TABLE collected_manga(
+    source_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    read_state INTEGER NOT NULL, -- 0 waiting for its details, 1 read, 2 failed
+    tries INTEGER NOT NULL DEFAULT 0,
+    listed_at INTEGER NOT NULL,
+    read_at INTEGER,
+    popular_rank INTEGER,
+    total_chapters INTEGER,
+    newest_chapter REAL,
+    newest_chapter_at INTEGER,
+    first_chapter_at INTEGER,
+    usual_days_between REAL,
+    status INTEGER NOT NULL DEFAULT 0,
+    type TEXT,
+    title TEXT NOT NULL,
+    author TEXT,
+    artist TEXT,
+    cover TEXT,
+    link TEXT,
+    genres TEXT,
+    missing_chapters TEXT,
+    scanlators TEXT,
+    other_titles TEXT,
+    memo TEXT NOT NULL,
+    description TEXT,
+    PRIMARY KEY(source_id, url),
+    FOREIGN KEY(source_id) REFERENCES collected_source(source_id)
+    ON DELETE CASCADE
+);
+
+getSource:
+SELECT * FROM collected_source WHERE source_id = :sourceId;
+
+getRunningSource:
+SELECT * FROM collected_source WHERE status = 'RUNNING' ORDER BY started_at LIMIT 1;
+
+upsertSource:
+INSERT INTO collected_source(source_id, name, status, step, page, is_refresh, started_at, collected_at)
+VALUES (:sourceId, :name, :status, :step, :page, :isRefresh, :startedAt, :collectedAt)
+ON CONFLICT(source_id) DO UPDATE SET
+    name = excluded.name,
+    status = excluded.status,
+    step = excluded.step,
+    page = excluded.page,
+    is_refresh = excluded.is_refresh,
+    started_at = excluded.started_at,
+    collected_at = excluded.collected_at;
+
+changeStatus:
+UPDATE collected_source SET status = :newStatus WHERE source_id = :sourceId AND status IN :oldStatuses;
+
+saveStep:
+UPDATE collected_source SET step = :step, page = :page WHERE source_id = :sourceId;
+
+finish:
+UPDATE collected_source SET status = 'DONE', collected_at = started_at
+WHERE source_id = :sourceId AND status = 'RUNNING';
+
+deleteSource:
+DELETE FROM collected_source WHERE source_id = :sourceId;
+
+getListedSince:
+SELECT url FROM collected_manga WHERE source_id = :sourceId AND listed_at >= :since AND url IN :urls;
+
+countPopularSince:
+SELECT count(*) FROM collected_manga
+WHERE source_id = :sourceId AND listed_at >= :since AND popular_rank IS NOT NULL;
+
+upsertListed:
+INSERT INTO collected_manga(source_id, url, read_state, listed_at, popular_rank, title, cover, memo)
+VALUES (:sourceId, :url, 0, :listedAt, :popularRank, :title, :cover, :memo)
+ON CONFLICT(source_id, url) DO UPDATE SET
+    listed_at = excluded.listed_at,
+    popular_rank = coalesce(excluded.popular_rank, popular_rank),
+    title = excluded.title,
+    cover = coalesce(excluded.cover, cover);
+
+clearOldPopularity:
+UPDATE collected_manga SET popular_rank = NULL
+WHERE source_id = :sourceId AND listed_at < :since AND popular_rank IS NOT NULL;
+
+getWaiting:
+SELECT url, title, author, artist, genres, status, cover, memo, description
+FROM collected_manga
+WHERE source_id = :sourceId AND read_state = 0
+ORDER BY tries, popular_rank IS NULL, popular_rank
+LIMIT :limit;
+
+getChapterFacts:
+SELECT total_chapters, newest_chapter, newest_chapter_at
+FROM collected_manga
+WHERE source_id = :sourceId AND url = :url;
+
+saveDetails:
+UPDATE collected_manga SET
+    read_state = 1,
+    tries = 0,
+    read_at = :readAt,
+    total_chapters = :totalChapters,
+    newest_chapter = :newestChapter,
+    newest_chapter_at = :newestChapterAt,
+    first_chapter_at = :firstChapterAt,
+    usual_days_between = :usualDaysBetween,
+    status = :status,
+    type = :type,
+    title = :title,
+    author = :author,
+    artist = :artist,
+    cover = coalesce(:cover, cover),
+    link = :link,
+    genres = :genres,
+    missing_chapters = :missingChapters,
+    scanlators = :scanlators,
+    other_titles = :otherTitles,
+    memo = :memo,
+    description = :description
+WHERE source_id = :sourceId AND url = :url;
+
+saveFailure:
+UPDATE collected_manga SET
+    tries = tries + 1,
+    read_state = CASE WHEN tries + 1 >= :maxTries THEN 2 ELSE 0 END
+WHERE source_id = :sourceId AND url = :url;
+
+retryFailed:
+UPDATE collected_manga SET read_state = 0, tries = 0 WHERE source_id = :sourceId AND read_state = 2;
+
+readUnfinishedAgain:
+-- Completed, publishing finished and cancelled, see SManga
+UPDATE collected_manga SET read_state = 0, tries = 0 WHERE source_id = :sourceId AND status NOT IN (2, 4, 5);
+
+getReadSince:
+SELECT url FROM collected_manga WHERE source_id = :sourceId AND read_at >= :since AND url IN :urls;
+
+getCounts:
+SELECT read_state, count(*) AS count FROM collected_manga WHERE source_id = :sourceId GROUP BY read_state;
+
+getMangaBySource:
+SELECT
+    C.url, C.read_state, C.popular_rank, C.total_chapters, C.newest_chapter, C.newest_chapter_at, C.first_chapter_at,
+    C.usual_days_between, C.status, C.type, C.title, C.author, C.artist, C.cover, C.genres, C.missing_chapters,
+    C.scanlators,
+    -- In the library by itself, or as one of the sources of a merged entry
+    EXISTS (
+        SELECT 1
+        FROM manga M
+        WHERE M.source_id = C.source_id
+        AND M.remote_url = C.url
+        AND (
+            M.user_favorite_at IS NOT NULL
+            OR EXISTS (
+                SELECT 1
+                FROM merged_manga_ref R
+                JOIN manga entry ON entry.id = R.merge_id
+                WHERE R.manga_id = M.id
+                AND entry.user_favorite_at IS NOT NULL
+            )
+        )
+    ) AS in_library
+FROM collected_manga C
+WHERE C.source_id = :sourceId;
+
+getManga:
+SELECT url, title, author, artist, genres, status, cover, memo, description
+FROM collected_manga
+WHERE source_id = :sourceId AND url = :url;
+
+search:
+SELECT url
+FROM collected_manga
+WHERE source_id = :sourceId
+AND (
+    instr(lower(title), lower(:text)) > 0
+    OR instr(lower(other_titles), lower(:text)) > 0
+    OR instr(lower(author), lower(:text)) > 0
+    OR instr(lower(artist), lower(:text)) > 0
+    OR instr(lower(genres), lower(:text)) > 0
+    OR instr(lower(description), lower(:text)) > 0
+);
