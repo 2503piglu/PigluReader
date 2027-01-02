@@ -145,7 +145,14 @@ private fun FilterPage(
                     TriStateItem(
                         label = genre,
                         state = state,
-                        onClick = { onChange(filter.copy(genres = filter.genres + (genre to state.next()))) },
+                        onClick = { newState ->
+                            val genres = if (newState == TriState.DISABLED) {
+                                filter.genres - genre
+                            } else {
+                                filter.genres + (genre to newState)
+                            }
+                            onChange(filter.copy(genres = genres))
+                        },
                     )
                 }
             }
