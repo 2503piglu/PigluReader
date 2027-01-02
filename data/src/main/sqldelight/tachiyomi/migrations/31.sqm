@@ -1,0 +1,12 @@
+import kotlin.time.Instant;
+
+-- PigluReader customization: merged entries the user took back to one source, see merged_split.sq.
+CREATE TABLE merged_split(
+    merge_id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL UNIQUE, -- the linked manga that's in the library in the merged entry's place
+    merge_favorite_at INTEGER AS Instant NOT NULL,
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);

@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +80,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
+import mihon.domain.manga.interactor.BackToOneSource
 import mihon.domain.manga.interactor.BuildChapterSourceBatchOptions
 import mihon.domain.manga.interactor.FindAnotherChapterSource
 import mihon.domain.manga.interactor.FoldMergedChapterParts
@@ -164,6 +166,7 @@ class MangaViewModel(
     private val buildChapterSourceBatchOptions: BuildChapterSourceBatchOptions,
     private val foldMergedChapterParts: FoldMergedChapterParts,
     private val rankMergedSources: RankMergedSources,
+    private val backToOneSource: BackToOneSource,
     private val getChaptersByMangaId: GetChaptersByMangaId,
 ) : ViewModel() {
 
@@ -931,6 +934,67 @@ class MangaViewModel(
         }
     }
 
+    /** Whether this manga was taken back to one source, so it can be merged again. */
+    val isSplit: StateFlow<Boolean> = mangaMergeRepository.getSplitMangaIdsAsFlow()
+        .map { mangaId in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** The manga that took this one's place in the library, to show instead. */
+    val replacementMangaId: StateFlow<Long?>
+        field = MutableStateFlow<Long?>(null)
+
+    /** PigluReader customization: lists the linked sources to go back to. */
+    fun showKeepOneSourceDialog() {
+        viewModelScope.launch {
+            val options = backToOneSource.getOptions(mangaId).map { option ->
+                OneSourceOption(
+                    option = option,
+                    sourceName = sourceManager.getOrStub(option.manga.source).getNameForMangaInfo(sourcePreferences),
+                )
+            }
+            dialog.value = Dialog.KeepOneSource(options)
+        }
+    }
+
+    /** Asks to confirm [chosen], after loading its whole chapter list if that isn't known yet. */
+    fun chooseSourceToKeep(chosen: OneSourceOption) {
+        dismissDialog()
+        viewModelScope.launch {
+            if (!chosen.option.isComplete) {
+                launch {
+                    snackbarHostState.showSnackbar(
+                        context.stringResource(MR.strings.one_source_opening, chosen.sourceName),
+                    )
+                }
+            }
+            val option = withContext(Dispatchers.IO) { backToOneSource.complete(mangaId, chosen.option) }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            if (option == null) {
+                snackbarHostState.showSnackbar(
+                    context.stringResource(MR.strings.one_source_cant_open, chosen.sourceName),
+                )
+            } else {
+                dialog.value = Dialog.ConfirmOneSource(chosen.copy(option = option))
+            }
+        }
+    }
+
+    fun goBackToOneSource(chosen: OneSourceOption) {
+        dismissDialog()
+        viewModelScope.launch {
+            val entry = getManga.await(mangaId) ?: return@launch
+            withContext(Dispatchers.IO) { backToOneSource.await(entry, chosen.option.manga) }
+            replacementMangaId.value = chosen.option.manga.id
+        }
+    }
+
+    fun mergeAgain() {
+        viewModelScope.launch {
+            val manga = getManga.await(mangaId) ?: return@launch
+            replacementMangaId.value = backToOneSource.mergeAgain(manga)
+        }
+    }
+
     fun toggleSourcePinned(mangaId: Long, pinned: Boolean) {
         viewModelScope.launch {
             mangaMergeRepository.setSourcePinned(this@MangaViewModel.mangaId, mangaId, pinned)
@@ -1481,6 +1545,8 @@ class MangaViewModel(
         /** The split parts a chapter's "N parts" label folds, opened from [ChapterList.Item.foldedParts]. */
         data class FoldedChapterParts(val parts: List<Chapter>) : Dialog
         data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
+        data class KeepOneSource(val options: List<OneSourceOption>) : Dialog
+        data class ConfirmOneSource(val option: OneSourceOption) : Dialog
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
         data object FullCover : Dialog
@@ -1653,6 +1719,13 @@ data class ChapterSourceOption(
     val chapter: Chapter,
     val mangaId: Long,
     val mangaTitle: String,
+    val sourceName: String,
+)
+
+/** PigluReader customization: a linked source a merged manga can go back to. */
+@Immutable
+data class OneSourceOption(
+    val option: BackToOneSource.Option,
     val sourceName: String,
 )
 

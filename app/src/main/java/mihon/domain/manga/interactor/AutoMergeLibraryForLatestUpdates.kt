@@ -80,11 +80,14 @@ class AutoMergeLibraryForLatestUpdates(
 
         val searches = Searches(preferenceStore)
 
+        // Asking for one manga is the way to merge it again after going back to one source. The whole library isn't
+        val entryId = mangaId?.let { mangaMergeRepository.undoSplit(it) ?: it }
+        val splitMangaIds = mangaMergeRepository.getSplitMangaIds()
         val libraryManga = getLibraryManga.await()
             .map { it.manga }
             .distinctBy { it.id }
-            .filterNot { it.isLocal() }
-            .filter { mangaId == null || it.id == mangaId }
+            .filterNot { it.isLocal() || it.id in splitMangaIds }
+            .filter { entryId == null || it.id == entryId }
 
         val started = AtomicInteger(0)
         val mangaSlots = Semaphore(MANGA_PARALLELISM)

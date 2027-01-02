@@ -7,6 +7,7 @@ import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.manga.interactor.InsertMergedReference
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MergedMangaReference
+import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import kotlin.time.Clock
@@ -16,11 +17,12 @@ import kotlin.time.Clock
  * [current]'s own source doesn't have (see `MergedSource`).
  * The first call for a manga creates the virtual "merged" entry, carries over its categories and
  * moves favorite status onto it; a further call on an already-merged entry just adds another
- * linked source.
+ * linked source. A manga the user took back to one source gets its earlier merge back first.
  */
 @Inject
 class CreateMerge(
     private val mangaRepository: MangaRepository,
+    private val mangaMergeRepository: MangaMergeRepository,
     private val insertMergedReference: InsertMergedReference,
     private val getCategories: GetCategories,
     private val setMangaCategories: SetMangaCategories,
@@ -31,7 +33,8 @@ class CreateMerge(
         val mergedManga = if (current.source == MERGED_SOURCE_ID) {
             current
         } else {
-            createMergedEntryFor(current)
+            mangaMergeRepository.undoSplit(current.id)?.let { mangaRepository.getMangaById(it) }
+                ?: createMergedEntryFor(current)
         }
 
         insertMergedReference.await(
@@ -67,6 +70,8 @@ class CreateMerge(
                 ),
             ),
         ).single()
+        // An entry merged before and then removed from the library still exists, and isn't a favorite any more
+        if (!mergedManga.favorite) updateManga.awaitUpdateFavorite(mergedManga.id, true)
 
         if (categoryIds.isNotEmpty()) {
             setMangaCategories.await(mergedManga.id, categoryIds)

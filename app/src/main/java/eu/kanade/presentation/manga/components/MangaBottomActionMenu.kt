@@ -250,6 +250,8 @@ fun LibraryBottomActionMenu(
     onDownloadClicked: ((DownloadAction) -> Unit)?,
     onDeleteClicked: () -> Unit,
     onMigrateClicked: () -> Unit,
+    onBackToOneSourceClicked: (() -> Unit)?,
+    onMergeAgainClicked: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -275,7 +277,8 @@ fun LibraryBottomActionMenu(
                     if (isActive) confirm[toConfirmIndex] = false
                 }
             }
-            val itemOverflow = onDownloadClicked != null
+            val itemOverflow =
+                onDownloadClicked != null || onBackToOneSourceClicked != null || onMergeAgainClicked != null
             Row(
                 modifier = Modifier
                     .windowInsetsPadding(
@@ -351,6 +354,21 @@ fun LibraryBottomActionMenu(
                             onDismissRequest = { overflowMenuOpen = false },
                             offset = BottomBarMenuDpOffset,
                         ) {
+                            if (onBackToOneSourceClicked != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(MR.strings.action_back_to_one_source)) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        onBackToOneSourceClicked()
+                                    },
+                                )
+                            }
+                            if (onMergeAgainClicked != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(MR.strings.action_merge_again)) },
+                                    onClick = onMergeAgainClicked,
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(MR.strings.migrate)) },
                                 onClick = onMigrateClicked,

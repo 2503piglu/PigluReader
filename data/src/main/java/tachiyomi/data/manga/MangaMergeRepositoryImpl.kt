@@ -6,7 +6,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import tachiyomi.data.Database
+import tachiyomi.data.subscribeToList
 import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.manga.model.MergedSourceRankStat
 import tachiyomi.domain.manga.repository.MangaMergeRepository
@@ -63,6 +66,50 @@ class MangaMergeRepositoryImpl(
 
     override suspend fun deleteByMergeId(mergeId: Long) {
         database.mergedQueries.deleteByMergeId(mergeId)
+    }
+
+    override suspend fun split(mergeId: Long, mangaId: Long) {
+        val queries = database.merged_splitQueries
+        database.transaction {
+            queries.copyReadMarks(mangaId = mangaId, mergeId = mergeId)
+            queries.copyBookmarks(mangaId = mangaId, mergeId = mergeId)
+            queries.copyProgress(mergeId = mergeId, mangaId = mangaId)
+            queries.copyHistory(mangaId = mangaId, mergeId = mergeId)
+            queries.deleteCopiedHistory(mangaId = mangaId, mergeId = mergeId)
+            moveEntry(fromId = mergeId, toId = mangaId)
+            queries.insert(mangaId = mangaId, mergeId = mergeId)
+            queries.favoriteKept(mergeId = mergeId, mangaId = mangaId)
+            queries.unfavorite(mergeId)
+        }
+    }
+
+    override suspend fun undoSplit(mangaId: Long): Long? {
+        val queries = database.merged_splitQueries
+        return database.transactionWithResult {
+            val mergeId = queries.getMergeIdByMangaId(mangaId).awaitAsOneOrNull() ?: return@transactionWithResult null
+            moveEntry(fromId = mangaId, toId = mergeId)
+            queries.favoriteMerged(mergeId)
+            queries.unfavorite(mangaId)
+            queries.delete(mergeId)
+            mergeId
+        }
+    }
+
+    private suspend fun moveEntry(fromId: Long, toId: Long) {
+        val queries = database.merged_splitQueries
+        queries.copyEntrySettings(fromId = fromId, toId = toId)
+        queries.clearCategories(toId)
+        queries.copyCategories(toId = toId, fromId = fromId)
+        queries.clearReplacedTracks(toId = toId, fromId = fromId)
+        queries.moveTracks(toId = toId, fromId = fromId)
+    }
+
+    override suspend fun getSplitMangaIds(): Set<Long> {
+        return database.merged_splitQueries.getMangaIds().awaitAsList().toSet()
+    }
+
+    override fun getSplitMangaIdsAsFlow(): Flow<Set<Long>> {
+        return database.merged_splitQueries.getMangaIds().subscribeToList().map { it.toSet() }
     }
 
     override suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long> {

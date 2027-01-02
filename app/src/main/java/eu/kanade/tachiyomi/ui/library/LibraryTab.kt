@@ -16,11 +16,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.util.fastAll
+import androidx.compose.ui.util.fastAny
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
+import eu.kanade.presentation.library.BackToOneSourceLibraryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.components.LibraryContent
@@ -46,6 +48,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -65,6 +68,7 @@ fun LibraryTab() {
     val viewModel = metroViewModel<LibraryViewModel>()
     val settingsViewModel = metroViewModel<LibrarySettingsViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val splitMangaIds by viewModel.splitMangaIds.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -141,6 +145,17 @@ fun LibraryTab() {
                     viewModel.clearSelection()
                     navigator.push(MigrationConfigRoute(selection.toList()))
                 },
+                onBackToOneSourceClicked = viewModel::openBackToOneSourceDialog
+                    .takeIf { state.selectedManga.fastAny { it.source == MERGED_SOURCE_ID } },
+                onMergeAgainClicked = {
+                    val mangaIds = state.selection.filter { it in splitMangaIds }
+                    viewModel.clearSelection()
+                    scope.launch {
+                        AutoMergeWorker.startMergeAgain(context.workManager, mangaIds)
+                        snackbarHostState.showSnackbar(context.stringResource(MR.strings.merge_again_started))
+                    }
+                    Unit
+                }.takeIf { state.selection.any { it in splitMangaIds } },
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -235,6 +250,19 @@ fun LibraryTab() {
                 onConfirm = { deleteManga, deleteChapter ->
                     viewModel.removeMangas(dialog.manga, deleteManga, deleteChapter)
                     viewModel.clearSelection()
+                },
+            )
+        }
+        is LibraryViewModel.Dialog.BackToOneSource -> {
+            BackToOneSourceLibraryDialog(
+                manga = dialog.manga,
+                onDismissRequest = onDismissRequest,
+                onConfirm = { mangaIds ->
+                    viewModel.clearSelection()
+                    scope.launch {
+                        AutoMergeWorker.startBackToOneSource(context.workManager, mangaIds)
+                        snackbarHostState.showSnackbar(context.stringResource(MR.strings.one_source_library_started))
+                    }
                 },
             )
         }

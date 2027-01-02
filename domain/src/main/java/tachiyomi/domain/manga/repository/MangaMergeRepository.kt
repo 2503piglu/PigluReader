@@ -1,5 +1,6 @@
 package tachiyomi.domain.manga.repository
 
+import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.manga.model.MergedSourceRankStat
 import kotlin.time.Instant
@@ -19,6 +20,23 @@ interface MangaMergeRepository {
     suspend fun deleteById(id: Long)
 
     suspend fun deleteByMergeId(mergeId: Long)
+
+    /**
+     * Puts linked manga [mangaId] in the library in merged entry [mergeId]'s place, with everything the user set or
+     * read on it. The links are kept for [undoSplit]. Either all of this happens or none of it.
+     */
+    suspend fun split(mergeId: Long, mangaId: Long)
+
+    /**
+     * Puts the merged entry that [mangaId] was split from back in the library in its place, and returns its id. Returns
+     * null if [mangaId] isn't in the library on its own because of [split].
+     */
+    suspend fun undoSplit(mangaId: Long): Long?
+
+    /** The manga in the library in the place of a merged entry, because of [split]. */
+    suspend fun getSplitMangaIds(): Set<Long>
+
+    fun getSplitMangaIdsAsFlow(): Flow<Set<Long>>
 
     /** The sources auto-merge searched for library entry [mangaId] at or after [since]. */
     suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long>
