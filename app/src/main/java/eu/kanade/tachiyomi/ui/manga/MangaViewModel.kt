@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +80,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
+import mihon.domain.manga.interactor.BackToOneSource
 import mihon.domain.manga.interactor.BuildChapterSourceBatchOptions
 import mihon.domain.manga.interactor.FindAnotherChapterSource
 import mihon.domain.manga.interactor.FoldMergedChapterParts
@@ -112,6 +114,7 @@ import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.model.MergedSourceRankStat
+import tachiyomi.domain.manga.model.MergedSourceRoles
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.model.MERGED_SOURCE_ID
@@ -163,6 +166,7 @@ class MangaViewModel(
     private val buildChapterSourceBatchOptions: BuildChapterSourceBatchOptions,
     private val foldMergedChapterParts: FoldMergedChapterParts,
     private val rankMergedSources: RankMergedSources,
+    private val backToOneSource: BackToOneSource,
     private val getChaptersByMangaId: GetChaptersByMangaId,
 ) : ViewModel() {
 
@@ -648,6 +652,11 @@ class MangaViewModel(
         } else {
             emptyMap()
         }
+        val firstMangaId = if (manga.source == MERGED_SOURCE_ID) {
+            getMergedChaptersByMangaId.getFirstMangaId(manga.id)
+        } else {
+            null
+        }
         val chapterFolds = if (manga.source == MERGED_SOURCE_ID) {
             mangaMergeRepository.getChapterFolds(manga.id)
         } else {
@@ -658,6 +667,7 @@ class MangaViewModel(
             val picks = mangaMergeRepository.getChapterPicks(manga.id)
             getMergedChaptersByMangaId.dedupe(
                 this,
+                firstMangaId = firstMangaId,
                 preferredIds = copiesToShow,
                 pickedMangaIds = picks,
                 foldedPartNumbers = chapterFolds.values.flatten().toSet(),
@@ -676,7 +686,7 @@ class MangaViewModel(
 
             val allSourceOptions = allSourceOptionsByNumber[chapter.chapterNumber].orEmpty()
             val foldedParts = chapterFolds[chapter.chapterNumber]?.let {
-                getMergedChaptersByMangaId.foldedCopies(this, it)
+                getMergedChaptersByMangaId.foldedCopies(this, firstMangaId, it)
             }.orEmpty()
             ChapterList.Item(
                 chapter = chapter,
@@ -889,8 +899,10 @@ class MangaViewModel(
     }
 
     private suspend fun buildRankedSourceInfo(): List<RankedSourceInfo> {
-        val references = mangaMergeRepository.getMangaIdsByMergeId(mangaId)
+        val mergedReferences = mangaMergeRepository.getReferencesByMergeId(mangaId)
+        val references = mergedReferences.map { it.mangaId }
         val stats = mangaMergeRepository.getRankStats(mangaId).associateBy { it.mangaId }
+        val roles = MergedSourceRoles.of(mergedReferences, stats)
         val mangaById = references.mapNotNull { id -> getManga.await(id)?.let { id to it } }.toMap()
         val chaptersByManga = references.associateWith { getChaptersByMangaId.await(it) }
         val ranked = rankMergedSources.await(
@@ -912,7 +924,74 @@ class MangaViewModel(
                 sourceName = sourceManager.getOrStub(manga.source).getNameForMangaInfo(sourcePreferences),
                 reason = rank.reason,
                 pinned = stats[rank.mangaId]?.pinned == true,
+                role = when {
+                    rank.mangaId == roles.first -> MergedSourceRole.FIRST
+                    rank.mangaId in roles.resting -> MergedSourceRole.RESTING
+                    roles.newest.singleOrNull() == rank.mangaId -> MergedSourceRole.NEWEST
+                    else -> null
+                },
             )
+        }
+    }
+
+    /** Whether this manga was taken back to one source, so it can be merged again. */
+    val isSplit: StateFlow<Boolean> = mangaMergeRepository.getSplitMangaIdsAsFlow()
+        .map { mangaId in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** The manga that took this one's place in the library, to show instead. */
+    val replacementMangaId: StateFlow<Long?>
+        field = MutableStateFlow<Long?>(null)
+
+    /** PigluReader customization: lists the linked sources to go back to. */
+    fun showKeepOneSourceDialog() {
+        viewModelScope.launch {
+            val options = backToOneSource.getOptions(mangaId).map { option ->
+                OneSourceOption(
+                    option = option,
+                    sourceName = sourceManager.getOrStub(option.manga.source).getNameForMangaInfo(sourcePreferences),
+                )
+            }
+            dialog.value = Dialog.KeepOneSource(options)
+        }
+    }
+
+    /** Asks to confirm [chosen], after loading its whole chapter list if that isn't known yet. */
+    fun chooseSourceToKeep(chosen: OneSourceOption) {
+        dismissDialog()
+        viewModelScope.launch {
+            if (!chosen.option.isComplete) {
+                launch {
+                    snackbarHostState.showSnackbar(
+                        context.stringResource(MR.strings.one_source_opening, chosen.sourceName),
+                    )
+                }
+            }
+            val option = withContext(Dispatchers.IO) { backToOneSource.complete(mangaId, chosen.option) }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            if (option == null) {
+                snackbarHostState.showSnackbar(
+                    context.stringResource(MR.strings.one_source_cant_open, chosen.sourceName),
+                )
+            } else {
+                dialog.value = Dialog.ConfirmOneSource(chosen.copy(option = option))
+            }
+        }
+    }
+
+    fun goBackToOneSource(chosen: OneSourceOption) {
+        dismissDialog()
+        viewModelScope.launch {
+            val entry = getManga.await(mangaId) ?: return@launch
+            withContext(Dispatchers.IO) { backToOneSource.await(entry, chosen.option.manga) }
+            replacementMangaId.value = chosen.option.manga.id
+        }
+    }
+
+    fun mergeAgain() {
+        viewModelScope.launch {
+            val manga = getManga.await(mangaId) ?: return@launch
+            replacementMangaId.value = backToOneSource.mergeAgain(manga)
         }
     }
 
@@ -1466,6 +1545,8 @@ class MangaViewModel(
         /** The split parts a chapter's "N parts" label folds, opened from [ChapterList.Item.foldedParts]. */
         data class FoldedChapterParts(val parts: List<Chapter>) : Dialog
         data class SourceRanking(val sources: List<RankedSourceInfo>) : Dialog
+        data class KeepOneSource(val options: List<OneSourceOption>) : Dialog
+        data class ConfirmOneSource(val option: OneSourceOption) : Dialog
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
         data object FullCover : Dialog
@@ -1641,11 +1722,26 @@ data class ChapterSourceOption(
     val sourceName: String,
 )
 
-/** PigluReader customization: a linked source's rank, for the "source ranking" dialog. */
+/** PigluReader customization: a linked source a merged manga can go back to. */
+@Immutable
+data class OneSourceOption(
+    val option: BackToOneSource.Option,
+    val sourceName: String,
+)
+
+/** PigluReader customization: what a linked source does for a merged manga, see [MergedSourceRoles]. */
+enum class MergedSourceRole { FIRST, NEWEST, RESTING }
+
+/**
+ * PigluReader customization: a linked source's rank, for the "source ranking" dialog.
+ *
+ * @param role null for a source the user pinned or moved, or while no newest source is picked yet.
+ */
 @Immutable
 data class RankedSourceInfo(
     val mangaId: Long,
     val sourceName: String,
     val reason: RankMergedSources.Reason,
     val pinned: Boolean,
+    val role: MergedSourceRole?,
 )

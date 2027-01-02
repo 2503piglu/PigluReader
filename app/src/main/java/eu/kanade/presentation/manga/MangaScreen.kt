@@ -115,6 +115,8 @@ fun MangaScreen(
     onMergeClicked: (() -> Unit)?,
     onAutoMergeClicked: (() -> Unit)?,
     onSourceRankingClicked: (() -> Unit)?,
+    onBackToOneSourceClicked: (() -> Unit)?,
+    onMergeAgainClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
 
     // For bottom action menu
@@ -170,6 +172,8 @@ fun MangaScreen(
             onMergeClicked = onMergeClicked,
             onAutoMergeClicked = onAutoMergeClicked,
             onSourceRankingClicked = onSourceRankingClicked,
+            onBackToOneSourceClicked = onBackToOneSourceClicked,
+            onMergeAgainClicked = onMergeAgainClicked,
             onEditNotesClicked = onEditNotesClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
@@ -212,6 +216,8 @@ fun MangaScreen(
             onMergeClicked = onMergeClicked,
             onAutoMergeClicked = onAutoMergeClicked,
             onSourceRankingClicked = onSourceRankingClicked,
+            onBackToOneSourceClicked = onBackToOneSourceClicked,
+            onMergeAgainClicked = onMergeAgainClicked,
             onEditNotesClicked = onEditNotesClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
@@ -264,6 +270,8 @@ private fun MangaScreenSmallImpl(
     onMergeClicked: (() -> Unit)?,
     onAutoMergeClicked: (() -> Unit)?,
     onSourceRankingClicked: (() -> Unit)?,
+    onBackToOneSourceClicked: (() -> Unit)?,
+    onMergeAgainClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
 
     // For bottom action menu
@@ -325,6 +333,8 @@ private fun MangaScreenSmallImpl(
                 onClickMerge = onMergeClicked,
                 onClickAutoMerge = onAutoMergeClicked,
                 onClickSourceRanking = onSourceRankingClicked,
+                onClickBackToOneSource = onBackToOneSourceClicked,
+                onClickMergeAgain = onMergeAgainClicked,
                 onClickEditNotes = onEditNotesClicked,
                 actionModeCounter = state.selectedChapters.size,
                 onCancelActionMode = { onAllChapterSelected(false) },
@@ -509,6 +519,8 @@ fun MangaScreenLargeImpl(
     onMergeClicked: (() -> Unit)?,
     onAutoMergeClicked: (() -> Unit)?,
     onSourceRankingClicked: (() -> Unit)?,
+    onBackToOneSourceClicked: (() -> Unit)?,
+    onMergeAgainClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
 
     // For bottom action menu
@@ -563,6 +575,8 @@ fun MangaScreenLargeImpl(
                 onClickMerge = onMergeClicked,
                 onClickAutoMerge = onAutoMergeClicked,
                 onClickSourceRanking = onSourceRankingClicked,
+                onClickBackToOneSource = onBackToOneSourceClicked,
+                onClickMergeAgain = onMergeAgainClicked,
                 onClickEditNotes = onEditNotesClicked,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 actionModeCounter = state.selectedChapters.size,

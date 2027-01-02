@@ -326,6 +326,7 @@ class ReaderViewModel(
         val foldedPartNumbers = getMergedChaptersByMangaId.getFoldedPartNumbers(entry.id)
         return getMergedChaptersByMangaId.dedupe(
             allCopies,
+            firstMangaId = getMergedChaptersByMangaId.getFirstMangaId(entry.id),
             preferredIds = downloadedCopyIds.toSet() + openedChapter.id,
             pickedMangaIds = picks,
             foldedPartNumbers = foldedPartNumbers,

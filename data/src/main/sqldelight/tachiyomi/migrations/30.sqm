@@ -1,0 +1,5 @@
+-- PigluReader customization: remembers the manga auto-merge found on a source it didn't link, so looking there again
+-- needs no new search.
+ALTER TABLE auto_merge_search
+ADD COLUMN match_manga_id INTEGER DEFAULT NULL REFERENCES manga (id) ON DELETE SET NULL;
+CREATE INDEX auto_merge_search_match_manga_id_index ON auto_merge_search(match_manga_id);

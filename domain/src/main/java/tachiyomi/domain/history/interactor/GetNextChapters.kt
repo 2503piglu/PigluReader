@@ -47,6 +47,7 @@ class GetNextChapters(
             val foldedPartNumbers = getMergedChaptersByMangaId.getFoldedPartNumbers(entry.id)
             getMergedChaptersByMangaId.dedupe(
                 allCopies,
+                firstMangaId = getMergedChaptersByMangaId.getFirstMangaId(entry.id),
                 preferredIds = setOfNotNull(keptChapterId),
                 pickedMangaIds = pickedMangaIds,
                 foldedPartNumbers = foldedPartNumbers,

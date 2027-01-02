@@ -28,9 +28,11 @@ import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
 import eu.kanade.presentation.manga.components.ChapterSourceBatchDialog
 import eu.kanade.presentation.manga.components.ChapterSourceDialog
+import eu.kanade.presentation.manga.components.ConfirmOneSourceDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.FindAnotherSourceProgressDialog
 import eu.kanade.presentation.manga.components.FoldedChapterPartsDialog
+import eu.kanade.presentation.manga.components.KeepOneSourceDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.MergedSourceRankingDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
@@ -93,6 +95,12 @@ fun MangaScreen(
         }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isSplit by viewModel.isSplit.collectAsStateWithLifecycle()
+    val replacementMangaId by viewModel.replacementMangaId.collectAsStateWithLifecycle()
+
+    LaunchedEffect(replacementMangaId) {
+        replacementMangaId?.let { navigator.replace(MangaRoute(it)) }
+    }
 
     if (state is MangaViewModel.State.Loading) {
         LoadingScreen()
@@ -184,6 +192,10 @@ fun MangaScreen(
         onSourceRankingClicked = viewModel::showSourceRankingDialog.takeIf {
             successState.manga.source == MERGED_SOURCE_ID
         },
+        onBackToOneSourceClicked = viewModel::showKeepOneSourceDialog.takeIf {
+            successState.manga.favorite && successState.manga.source == MERGED_SOURCE_ID
+        },
+        onMergeAgainClicked = viewModel::mergeAgain.takeIf { isSplit },
         onEditNotesClicked = { navigator.push(MangaNotesRoute(mangaId = successState.manga.id)) },
         onMultiBookmarkClicked = viewModel::bookmarkChapters,
         onMultiMarkAsReadClicked = viewModel::markChaptersRead,
@@ -356,6 +368,20 @@ fun MangaScreen(
                 onDismissRequest = onDismissRequest,
                 onTogglePinned = viewModel::toggleSourcePinned,
                 onMoveUp = viewModel::moveSourceUp,
+            )
+        }
+        is MangaViewModel.Dialog.KeepOneSource -> {
+            KeepOneSourceDialog(
+                options = dialog.options,
+                onDismissRequest = onDismissRequest,
+                onChoose = viewModel::chooseSourceToKeep,
+            )
+        }
+        is MangaViewModel.Dialog.ConfirmOneSource -> {
+            ConfirmOneSourceDialog(
+                option = dialog.option,
+                onDismissRequest = onDismissRequest,
+                onConfirm = { viewModel.goBackToOneSource(dialog.option) },
             )
         }
         is MangaViewModel.Dialog.SetFetchInterval -> {

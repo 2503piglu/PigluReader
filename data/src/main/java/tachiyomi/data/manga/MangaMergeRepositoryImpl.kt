@@ -6,7 +6,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import tachiyomi.data.Database
+import tachiyomi.data.subscribeToList
 import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.manga.model.MergedSourceRankStat
 import tachiyomi.domain.manga.repository.MangaMergeRepository
@@ -49,12 +52,64 @@ class MangaMergeRepositoryImpl(
         }
     }
 
+    override suspend fun setChapterUpdates(mergeId: Long, mangaId: Long, getChapterUpdates: Boolean) {
+        database.mergedQueries.setChapterUpdates(
+            getChapterUpdates = getChapterUpdates,
+            mergeId = mergeId,
+            mangaId = mangaId,
+        )
+    }
+
     override suspend fun deleteById(id: Long) {
         database.mergedQueries.deleteById(id)
     }
 
     override suspend fun deleteByMergeId(mergeId: Long) {
         database.mergedQueries.deleteByMergeId(mergeId)
+    }
+
+    override suspend fun split(mergeId: Long, mangaId: Long) {
+        val queries = database.merged_splitQueries
+        database.transaction {
+            queries.copyReadMarks(mangaId = mangaId, mergeId = mergeId)
+            queries.copyBookmarks(mangaId = mangaId, mergeId = mergeId)
+            queries.copyProgress(mergeId = mergeId, mangaId = mangaId)
+            queries.copyHistory(mangaId = mangaId, mergeId = mergeId)
+            queries.deleteCopiedHistory(mangaId = mangaId, mergeId = mergeId)
+            moveEntry(fromId = mergeId, toId = mangaId)
+            queries.insert(mangaId = mangaId, mergeId = mergeId)
+            queries.favoriteKept(mergeId = mergeId, mangaId = mangaId)
+            queries.unfavorite(mergeId)
+        }
+    }
+
+    override suspend fun undoSplit(mangaId: Long): Long? {
+        val queries = database.merged_splitQueries
+        return database.transactionWithResult {
+            val mergeId = queries.getMergeIdByMangaId(mangaId).awaitAsOneOrNull() ?: return@transactionWithResult null
+            moveEntry(fromId = mangaId, toId = mergeId)
+            queries.favoriteMerged(mergeId)
+            queries.unfavorite(mangaId)
+            queries.delete(mergeId)
+            mergeId
+        }
+    }
+
+    private suspend fun moveEntry(fromId: Long, toId: Long) {
+        val queries = database.merged_splitQueries
+        queries.copyEntrySettings(fromId = fromId, toId = toId)
+        queries.clearCategories(toId)
+        queries.copyCategories(toId = toId, fromId = fromId)
+        queries.clearReplacedTracks(toId = toId, fromId = fromId)
+        queries.moveTracks(toId = toId, fromId = fromId)
+    }
+
+    override suspend fun getSplitMangaIds(): Set<Long> {
+        return database.merged_splitQueries.getMangaIds().awaitAsList().toSet()
+    }
+
+    override fun getSplitMangaIdsAsFlow(): Flow<Set<Long>> {
+        return database.merged_splitQueries.getMangaIds().subscribeToList().map { it.toSet() }
     }
 
     override suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long> {
@@ -64,16 +119,27 @@ class MangaMergeRepositoryImpl(
             .toSet()
     }
 
-    override suspend fun recordAutoMergeSearches(mangaId: Long, sourceIds: Collection<Long>, searchedAt: Instant) {
+    override suspend fun recordAutoMergeSearches(
+        mangaId: Long,
+        matchesBySource: Map<Long, Long?>,
+        searchedAt: Instant,
+    ) {
         database.transaction {
-            sourceIds.forEach { sourceId ->
+            matchesBySource.forEach { (sourceId, matchMangaId) ->
                 database.auto_merge_searchQueries.upsert(
                     mangaId = mangaId,
                     sourceId = sourceId,
                     searchedAt = searchedAt.toEpochMilliseconds(),
+                    matchMangaId = matchMangaId,
                 )
             }
         }
+    }
+
+    override suspend fun getAutoMergeMatches(mangaId: Long): List<Long> {
+        return database.auto_merge_searchQueries
+            .getMatchMangaIds(mangaId)
+            .awaitAsList()
     }
 
     override suspend fun getChapterPicks(mergeId: Long): Map<Double, Long> {
@@ -113,6 +179,23 @@ class MangaMergeRepositoryImpl(
                     lastCheckedAt = it.last_checked_at?.let(Instant::fromEpochMilliseconds),
                     pinned = it.pinned,
                     manualOrder = it.manual_order,
+                )
+            }
+    }
+
+    override suspend fun getRankStatsBySource(): Map<Long, MergedSourceRankStat> {
+        return database.merged_source_rankQueries
+            .getTotalsBySource()
+            .awaitAsList()
+            .associate {
+                it.source_id to MergedSourceRankStat(
+                    mangaId = -1,
+                    firstSeenWins = it.first_seen_wins ?: 0,
+                    races = it.races ?: 0,
+                    realPageSuccesses = it.real_page_successes ?: 0,
+                    realPageChecks = it.real_page_checks ?: 0,
+                    totalFetchMs = it.total_fetch_ms ?: 0,
+                    fetchCount = it.fetch_count ?: 0,
                 )
             }
     }

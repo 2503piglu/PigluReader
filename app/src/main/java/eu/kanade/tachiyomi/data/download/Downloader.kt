@@ -420,6 +420,8 @@ class Downloader(
         failedLinkedCopies += failed.chapter.id
         if (!failed.chapter.isRecognizedNumber) return
         val mergeId = mangaMergeRepository.getMergeIdByMangaId(failed.manga.id) ?: return
+        val isInLibraryAsMerged = getManga.await(mergeId)?.favorite == true
+        if (!isInLibraryAsMerged) return
 
         val otherCopy = mangaMergeRepository.getMangaIdsByMergeId(mergeId)
             .filter { it != failed.manga.id }

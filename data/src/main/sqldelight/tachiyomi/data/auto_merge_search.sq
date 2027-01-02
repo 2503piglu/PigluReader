@@ -4,14 +4,21 @@ CREATE TABLE auto_merge_search(
     manga_id INTEGER NOT NULL,
     source_id INTEGER NOT NULL,
     searched_at INTEGER NOT NULL,
+    -- The manga found on the source, kept even if it wasn't linked, so looking there again needs no new search
+    match_manga_id INTEGER DEFAULT NULL REFERENCES manga (id) ON DELETE SET NULL,
     PRIMARY KEY(manga_id, source_id),
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
 );
 
+CREATE INDEX auto_merge_search_match_manga_id_index ON auto_merge_search(match_manga_id);
+
 getSourceIdsSearchedSince:
 SELECT source_id FROM auto_merge_search WHERE manga_id = :mangaId AND searched_at >= :since;
 
+getMatchMangaIds:
+SELECT match_manga_id FROM auto_merge_search WHERE manga_id = :mangaId AND match_manga_id IS NOT NULL;
+
 upsert:
-INSERT OR REPLACE INTO auto_merge_search(manga_id, source_id, searched_at)
-VALUES (:mangaId, :sourceId, :searchedAt);
+INSERT OR REPLACE INTO auto_merge_search(manga_id, source_id, searched_at, match_manga_id)
+VALUES (:mangaId, :sourceId, :searchedAt, :matchMangaId);

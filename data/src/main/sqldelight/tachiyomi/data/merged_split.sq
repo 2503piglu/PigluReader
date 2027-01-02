@@ -1,0 +1,129 @@
+import kotlin.time.Instant;
+
+-- PigluReader customization: merged entries the user took back to one source. Their links are kept, so merging again
+-- needs no new search, and auto-merging the whole library leaves them alone.
+CREATE TABLE merged_split(
+    merge_id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL UNIQUE, -- the linked manga that's in the library in the merged entry's place
+    merge_favorite_at INTEGER AS Instant NOT NULL,
+    FOREIGN KEY(merge_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getMergeIdByMangaId:
+SELECT merge_id FROM merged_split WHERE manga_id = :mangaId;
+
+getMangaIds:
+SELECT manga_id FROM merged_split;
+
+insert:
+INSERT OR REPLACE INTO merged_split(merge_id, manga_id, merge_favorite_at)
+SELECT id, :mangaId, user_favorite_at FROM manga WHERE id = :mergeId AND user_favorite_at IS NOT NULL;
+
+delete:
+DELETE FROM merged_split WHERE merge_id = :mergeId;
+
+-- A chapter read, bookmarked or started on any linked source is so on the one that stays
+copyReadMarks:
+UPDATE chapter SET user_read = 1
+WHERE manga_id = :mangaId AND user_read = 0 AND remote_chapter_number >= 0
+AND remote_chapter_number IN (
+    SELECT copy.remote_chapter_number
+    FROM merged_manga_ref JOIN chapter AS copy ON copy.manga_id = merged_manga_ref.manga_id
+    WHERE merged_manga_ref.merge_id = :mergeId AND copy.user_read = 1
+);
+
+copyBookmarks:
+UPDATE chapter SET user_bookmark = 1
+WHERE manga_id = :mangaId AND user_bookmark = 0 AND remote_chapter_number >= 0
+AND remote_chapter_number IN (
+    SELECT copy.remote_chapter_number
+    FROM merged_manga_ref JOIN chapter AS copy ON copy.manga_id = merged_manga_ref.manga_id
+    WHERE merged_manga_ref.merge_id = :mergeId AND copy.user_bookmark = 1
+);
+
+copyProgress:
+UPDATE chapter SET user_last_page_read = coalesce(
+    (
+        SELECT max(copy.user_last_page_read)
+        FROM merged_manga_ref JOIN chapter AS copy ON copy.manga_id = merged_manga_ref.manga_id
+        WHERE merged_manga_ref.merge_id = :mergeId AND copy.remote_chapter_number = chapter.remote_chapter_number
+    ),
+    0
+)
+WHERE manga_id = :mangaId AND user_read = 0 AND user_last_page_read = 0 AND remote_chapter_number >= 0;
+
+-- History of a chapter the staying source has too is moved to its copy, so History keeps one row for the manga
+copyHistory:
+INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
+SELECT :mangaId, kept.id, max(history.read_at), sum(history.read_duration)
+FROM merged_manga_ref
+JOIN chapter AS copy ON copy.manga_id = merged_manga_ref.manga_id
+JOIN history ON history.chapter_id = copy.id
+JOIN (
+    SELECT min(id) AS id, remote_chapter_number FROM chapter WHERE manga_id = :mangaId GROUP BY remote_chapter_number
+) AS kept ON kept.remote_chapter_number = copy.remote_chapter_number
+WHERE merged_manga_ref.merge_id = :mergeId
+AND copy.manga_id != :mangaId
+AND copy.remote_chapter_number >= 0
+GROUP BY kept.id
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = max(coalesce(read_at, 0), coalesce(excluded.read_at, 0)),
+    read_duration = read_duration + excluded.read_duration;
+
+deleteCopiedHistory:
+DELETE FROM history
+WHERE manga_id != :mangaId
+AND manga_id IN (SELECT merged_manga_ref.manga_id FROM merged_manga_ref WHERE merge_id = :mergeId)
+AND chapter_id IN (
+    SELECT copy.id
+    FROM chapter AS copy JOIN chapter AS kept ON kept.remote_chapter_number = copy.remote_chapter_number
+    WHERE kept.manga_id = :mangaId AND copy.remote_chapter_number >= 0
+);
+
+-- The entry's place in the library moves with these, from the merged entry to the manga that stays or back
+copyEntrySettings:
+UPDATE manga SET
+    user_notes = (SELECT entry.user_notes FROM manga AS entry WHERE entry.id = :fromId),
+    user_reader_flags = (SELECT entry.user_reader_flags FROM manga AS entry WHERE entry.id = :fromId),
+    user_chapter_flags = (SELECT entry.user_chapter_flags FROM manga AS entry WHERE entry.id = :fromId)
+WHERE id = :toId;
+
+clearCategories:
+DELETE FROM manga_category WHERE manga_id = :toId;
+
+copyCategories:
+INSERT INTO manga_category(manga_id, category_id)
+SELECT :toId, category_id FROM manga_category WHERE manga_id = :fromId;
+
+clearReplacedTracks:
+DELETE FROM manga_track
+WHERE manga_id = :toId AND tracker_id IN (SELECT entry.tracker_id FROM manga_track AS entry WHERE entry.manga_id = :fromId);
+
+moveTracks:
+UPDATE manga_track SET manga_id = :toId WHERE manga_id = :fromId;
+
+-- The first source keeps the entry's date. Another source's chapters were mostly fetched after it, and would all
+-- show in Updates as new
+favoriteKept:
+UPDATE manga SET user_favorite_at = CASE
+    WHEN EXISTS (
+        SELECT 1 FROM merged_manga_ref
+        WHERE merged_manga_ref.merge_id = :mergeId AND merged_manga_ref.manga_id = manga.id AND is_info_manga = 1
+    )
+    THEN (SELECT entry.user_favorite_at FROM manga AS entry WHERE entry.id = :mergeId)
+    ELSE coalesce(
+        (SELECT max(chapter.state_date_fetch) FROM chapter WHERE chapter.manga_id = manga.id),
+        (SELECT entry.user_favorite_at FROM manga AS entry WHERE entry.id = :mergeId)
+    )
+END
+WHERE manga.id = :mangaId;
+
+favoriteMerged:
+UPDATE manga SET user_favorite_at = (SELECT merge_favorite_at FROM merged_split WHERE merge_id = :mergeId)
+WHERE id = :mergeId;
+
+unfavorite:
+UPDATE manga SET user_favorite_at = NULL WHERE id = :mangaId;

@@ -10,7 +10,7 @@ import dev.zacsweers.metro.Inject
 @Inject
 class SelectNextChapterSourceCandidate {
 
-    data class Copy(val mangaId: Long, val chapterId: Long)
+    data class Copy(val mangaId: Long, val chapterUrl: String)
 
     fun await(
         copies: List<Copy>,

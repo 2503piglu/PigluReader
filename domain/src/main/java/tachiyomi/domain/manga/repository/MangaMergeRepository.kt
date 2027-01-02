@@ -1,5 +1,6 @@
 package tachiyomi.domain.manga.repository
 
+import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.manga.model.MergedSourceRankStat
 import kotlin.time.Instant
@@ -13,14 +14,38 @@ interface MangaMergeRepository {
 
     suspend fun insert(reference: MergedMangaReference): Long?
 
+    /** Sets whether [mangaId] is checked on every update of [mergeId], or rests. */
+    suspend fun setChapterUpdates(mergeId: Long, mangaId: Long, getChapterUpdates: Boolean)
+
     suspend fun deleteById(id: Long)
 
     suspend fun deleteByMergeId(mergeId: Long)
 
+    /**
+     * Puts linked manga [mangaId] in the library in merged entry [mergeId]'s place, with everything the user set or
+     * read on it. The links are kept for [undoSplit]. Either all of this happens or none of it.
+     */
+    suspend fun split(mergeId: Long, mangaId: Long)
+
+    /**
+     * Puts the merged entry that [mangaId] was split from back in the library in its place, and returns its id. Returns
+     * null if [mangaId] isn't in the library on its own because of [split].
+     */
+    suspend fun undoSplit(mangaId: Long): Long?
+
+    /** The manga in the library in the place of a merged entry, because of [split]. */
+    suspend fun getSplitMangaIds(): Set<Long>
+
+    fun getSplitMangaIdsAsFlow(): Flow<Set<Long>>
+
     /** The sources auto-merge searched for library entry [mangaId] at or after [since]. */
     suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long>
 
-    suspend fun recordAutoMergeSearches(mangaId: Long, sourceIds: Collection<Long>, searchedAt: Instant)
+    /** @param matchesBySource the id of the manga found on each searched source, or null where there was none. */
+    suspend fun recordAutoMergeSearches(mangaId: Long, matchesBySource: Map<Long, Long?>, searchedAt: Instant)
+
+    /** The manga auto-merge found for library entry [mangaId] on other sources, linked or not. */
+    suspend fun getAutoMergeMatches(mangaId: Long): List<Long>
 
     /** The manga id of the linked source whose copy the user chose to use for each chapter number, by chapter number. */
     suspend fun getChapterPicks(mergeId: Long): Map<Double, Long>
@@ -33,6 +58,9 @@ interface MangaMergeRepository {
 
     /** How well each of [mergeId]'s linked sources has done, for [tachiyomi.domain.manga.interactor.RankMergedSources]. */
     suspend fun getRankStats(mergeId: Long): List<MergedSourceRankStat>
+
+    /** How well each source has done over every merged manga it's linked to, by source id. */
+    suspend fun getRankStatsBySource(): Map<Long, MergedSourceRankStat>
 
     /** Records that [mangaId] was checked, crediting [wins] races it was first for and [races] it took part in. */
     suspend fun recordSourceCheck(

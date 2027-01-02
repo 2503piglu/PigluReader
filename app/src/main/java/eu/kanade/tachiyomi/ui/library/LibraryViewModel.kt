@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 import mihon.core.common.utils.mutate
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.library.model.search.QueryNode
+import mihon.domain.manga.interactor.BackToOneSource
 import mihon.feature.library.matches
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
@@ -103,6 +104,7 @@ class LibraryViewModel(
     private val trackerManager: TrackerManager,
     private val getManga: GetManga,
     private val mangaMergeRepository: MangaMergeRepository,
+    private val backToOneSource: BackToOneSource,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -114,6 +116,10 @@ class LibraryViewModel(
     private val dialog = MutableStateFlow<Dialog?>(null)
 
     private val activeCategoryIndex = MutableStateFlow(libraryPreferences.lastUsedCategory.get())
+
+    /** The manga taken back to one source, which can be merged again. */
+    val splitMangaIds: StateFlow<Set<Long>> = mangaMergeRepository.getSplitMangaIdsAsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     private val displayPreferences = combine(
         libraryPreferences.categoryTabs.changes(),
@@ -793,9 +799,36 @@ class LibraryViewModel(
         dialog.update { Dialog.DeleteManga(selectedManga) }
     }
 
+    /** PigluReader customization: lists what going back to one source changes for each merged manga selected. */
+    fun openBackToOneSourceDialog() {
+        val merged = selectedManga.filter { it.source == MERGED_SOURCE_ID }
+        dialog.update { Dialog.BackToOneSource(manga = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val changes = merged.mapNotNull { entry ->
+                val first = backToOneSource.getOptions(entry.id).firstOrNull() ?: return@mapNotNull null
+                OneSourceChange(
+                    mangaId = entry.id,
+                    title = entry.title,
+                    sourceName = sourceManager.getOrStub(first.manga.source).name,
+                    lostChapters = first.lostChapters,
+                )
+            }
+            dialog.update { if (it is Dialog.BackToOneSource) Dialog.BackToOneSource(changes) else it }
+        }
+    }
+
     fun closeDialog() {
         dialog.update { null }
     }
+
+    /** What a merged manga loses by going back to its first source. */
+    @Immutable
+    data class OneSourceChange(
+        val mangaId: Long,
+        val title: String,
+        val sourceName: String,
+        val lostChapters: Int,
+    )
 
     sealed interface Dialog {
         data object SettingsSheet : Dialog
@@ -805,6 +838,9 @@ class LibraryViewModel(
         ) : Dialog
 
         data class DeleteManga(val manga: List<Manga>) : Dialog
+
+        /** [manga] is null while it's being worked out. */
+        data class BackToOneSource(val manga: List<OneSourceChange>?) : Dialog
     }
 
     @Immutable
