@@ -48,6 +48,12 @@ data class BrowseSourceRoute(
 ) : NavKey
 
 @Serializable
+data class CollectedSourceRoute(
+    val sourceId: Long,
+    val sortByTotalChapters: Boolean = false,
+) : NavKey
+
+@Serializable
 data class ExtensionDetailsRoute(val pkgName: String) : NavKey
 
 @Serializable

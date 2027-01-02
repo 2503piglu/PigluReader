@@ -58,6 +58,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.CategoryRoute
+import mihon.core.navigation.CollectedSourceRoute
 import mihon.core.navigation.GlobalSearchRoute
 import mihon.core.navigation.HomeRoute
 import mihon.core.navigation.LocalAssistUrl
@@ -463,7 +464,7 @@ private fun performSearch(
             navigator.pop()
             resultEventBus.sendResult<TabEvent>(TabEvent.Library(query = query))
         }
-        is BrowseSourceRoute -> {
+        is BrowseSourceRoute, is CollectedSourceRoute -> {
             navigator.pop()
             resultEventBus.sendResult(BrowseSearchEvent(query))
         }
@@ -481,7 +482,8 @@ private fun performGenreSearch(
     genreName: String,
     source: Source,
 ) {
-    if (navigator.previous is BrowseSourceRoute && source is HttpSource) {
+    val isFromSource = navigator.previous is BrowseSourceRoute || navigator.previous is CollectedSourceRoute
+    if (isFromSource && source is HttpSource) {
         navigator.pop()
         resultEventBus.sendResult(BrowseSearchEvent(genreName, genre = true))
     } else {

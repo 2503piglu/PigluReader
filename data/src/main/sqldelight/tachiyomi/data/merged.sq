@@ -49,6 +49,10 @@ libraryCounts:
 SELECT
     G.merge_id,
     CAST(count(*) AS INTEGER) AS totalCount,
+    -- Same as in libraryView
+    CAST(count(DISTINCT CASE
+        WHEN G.chapterNumber >= 0 THEN CAST(G.chapterNumber AS INTEGER)
+    END) + count(CASE WHEN G.chapterNumber < 0 THEN 1 END) AS INTEGER) AS wholeChapterCount,
     CAST(coalesce(sum(G.isRead), 0) AS INTEGER) AS readCount,
     CAST(coalesce(sum(G.isBookmarked), 0) AS INTEGER) AS bookmarkCount,
     CAST(max(G.latestUpload) AS INTEGER) AS latestUpload,
@@ -62,6 +66,7 @@ SELECT
 FROM (
     SELECT
         merged_manga_ref.merge_id,
+        chapter.remote_chapter_number AS chapterNumber,
         CAST(max(chapter.user_read) AS INTEGER) AS isRead,
         CAST(max(chapter.user_bookmark) AS INTEGER) AS isBookmarked,
         CAST(max(chapter.remote_date_upload) AS INTEGER) AS latestUpload,

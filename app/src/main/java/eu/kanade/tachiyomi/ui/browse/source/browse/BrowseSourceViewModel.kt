@@ -44,12 +44,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import mihon.domain.collect.CollectedSourceControl
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
+import tachiyomi.domain.collect.repository.CollectedMangaRepository
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
@@ -79,6 +81,8 @@ class BrowseSourceViewModel(
     private val getManga: GetManga,
     private val updateManga: UpdateManga,
     private val addTracks: AddTracks,
+    private val collectedMangaRepository: CollectedMangaRepository,
+    private val collectedSourceControl: CollectedSourceControl,
     getIncognitoState: GetIncognitoState,
 ) : ViewModel() {
 
@@ -323,6 +327,36 @@ class BrowseSourceViewModel(
         state.update { it.copy(dialog = dialog) }
     }
 
+    /** What a long press does: adds [manga] to the library, or asks first when it's there or may be a duplicate. */
+    suspend fun addOrAskAbout(manga: Manga) {
+        val duplicates = getDuplicateLibraryManga(manga)
+        when {
+            manga.favorite -> setDialog(Dialog.RemoveManga(manga))
+            duplicates.isNotEmpty() -> setDialog(Dialog.AddDuplicateManga(manga, duplicates))
+            else -> addFavorite(manga)
+        }
+    }
+
+    /** Calls [onCollected] if this source's details were collected before, and offers to collect them if not. */
+    fun openCollectedDetails(sortByTotalChapters: Boolean, onCollected: () -> Unit) {
+        viewModelScope.launch {
+            if (collectedMangaRepository.getSource(sourceId) != null) {
+                setDialog(null)
+                onCollected()
+            } else {
+                setDialog(Dialog.CollectDetails(sortByTotalChapters))
+            }
+        }
+    }
+
+    fun collectDetails(onStarted: () -> Unit) {
+        val source = source ?: return
+        viewModelScope.launch {
+            collectedSourceControl.start(source)
+            onStarted()
+        }
+    }
+
     fun showMigrateDialog(currentMangaId: Long, target: Manga) {
         viewModelScope.launch {
             val current = getManga.await(currentMangaId) ?: return@launch
@@ -362,6 +396,7 @@ class BrowseSourceViewModel(
             val initialSelection: List<CheckboxState.State<Category>>,
         ) : Dialog
         data class Migrate(val target: Manga, val current: Manga) : Dialog
+        data class CollectDetails(val sortByTotalChapters: Boolean) : Dialog
     }
 
     @Immutable

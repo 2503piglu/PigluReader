@@ -30,6 +30,8 @@ object Notifications {
     const val ID_LIBRARY_SIZE_WARNING = -103
     const val ID_AUTO_MERGE_PROGRESS = -104
     const val ID_AUTO_MERGE_RESULT = -105
+    const val ID_COLLECT_DETAILS_PROGRESS = -106
+    const val ID_COLLECT_DETAILS_RESULT = -107
     const val CHANNEL_LIBRARY_ERROR = "library_errors_channel"
     const val ID_LIBRARY_ERROR = -102
 

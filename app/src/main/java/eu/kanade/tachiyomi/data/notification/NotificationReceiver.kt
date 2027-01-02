@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
+import mihon.domain.collect.CollectedSourceControl
 import tachiyomi.core.common.Constants
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -51,6 +52,8 @@ class NotificationReceiver : BroadcastReceiver() {
     @Inject private lateinit var downloadPreferences: DownloadPreferences
 
     @Inject private lateinit var sourceManager: SourceManager
+
+    @Inject private lateinit var collectedSourceControl: CollectedSourceControl
 
     @Inject @AppCoroutineScope
     private lateinit var scope: CoroutineScope
@@ -83,6 +86,9 @@ class NotificationReceiver : BroadcastReceiver() {
             ACTION_CANCEL_RESTORE -> cancelRestore(context)
             // Cancel library update and dismiss notification
             ACTION_CANCEL_LIBRARY_UPDATE -> cancelLibraryUpdate(context)
+            ACTION_PAUSE_COLLECTING -> launchAsync { collectedSourceControl.pause(intent.collectedSourceId) }
+            ACTION_RESUME_COLLECTING -> launchAsync { collectedSourceControl.resume(intent.collectedSourceId) }
+            ACTION_STOP_COLLECTING -> launchAsync { collectedSourceControl.stop(intent.collectedSourceId) }
             // Mark updated manga chapters as read
             ACTION_MARK_AS_READ -> {
                 val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
@@ -109,6 +115,9 @@ class NotificationReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    private val Intent.collectedSourceId: Long
+        get() = getLongExtra(EXTRA_SOURCE_ID, -1)
 
     /**
      * Dismiss the notification
@@ -224,6 +233,10 @@ class NotificationReceiver : BroadcastReceiver() {
 
         private const val ACTION_CANCEL_LIBRARY_UPDATE = "$ID.$NAME.CANCEL_LIBRARY_UPDATE"
 
+        private const val ACTION_PAUSE_COLLECTING = "$ID.$NAME.PAUSE_COLLECTING"
+        private const val ACTION_RESUME_COLLECTING = "$ID.$NAME.RESUME_COLLECTING"
+        private const val ACTION_STOP_COLLECTING = "$ID.$NAME.STOP_COLLECTING"
+
         private const val ACTION_MARK_AS_READ = "$ID.$NAME.MARK_AS_READ"
         private const val ACTION_DOWNLOAD_CHAPTER = "$ID.$NAME.ACTION_DOWNLOAD_CHAPTER"
 
@@ -239,6 +252,7 @@ class NotificationReceiver : BroadcastReceiver() {
         private const val EXTRA_NOTIFICATION_ID = "$ID.$NAME.NOTIFICATION_ID"
         private const val EXTRA_GROUP_ID = "$ID.$NAME.EXTRA_GROUP_ID"
         private const val EXTRA_MANGA_ID = "$ID.$NAME.EXTRA_MANGA_ID"
+        private const val EXTRA_SOURCE_ID = "$ID.$NAME.EXTRA_SOURCE_ID"
         private const val EXTRA_CHAPTER_URL = "$ID.$NAME.EXTRA_CHAPTER_URL"
 
         /**
@@ -477,6 +491,30 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        internal fun pauseCollectingPendingBroadcast(context: Context, sourceId: Long): PendingIntent {
+            return collectingPendingBroadcast(context, ACTION_PAUSE_COLLECTING, sourceId)
+        }
+
+        internal fun resumeCollectingPendingBroadcast(context: Context, sourceId: Long): PendingIntent {
+            return collectingPendingBroadcast(context, ACTION_RESUME_COLLECTING, sourceId)
+        }
+
+        internal fun stopCollectingPendingBroadcast(context: Context, sourceId: Long): PendingIntent {
+            return collectingPendingBroadcast(context, ACTION_STOP_COLLECTING, sourceId)
+        }
+
+        private fun collectingPendingBroadcast(context: Context, action: String, sourceId: Long): PendingIntent {
+            val intent = Intent(context, NotificationReceiver::class.java)
+                .setAction(action)
+                .putExtra(EXTRA_SOURCE_ID, sourceId)
+            return PendingIntent.getBroadcast(
+                context,
+                sourceId.hashCode(),
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )

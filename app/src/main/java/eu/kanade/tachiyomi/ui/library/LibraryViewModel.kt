@@ -355,7 +355,7 @@ class LibraryViewModel(
                     else -> manga1.libraryManga.unreadCount.compareTo(manga2.libraryManga.unreadCount)
                 }
                 LibrarySort.Type.TotalChapters -> {
-                    manga1.libraryManga.totalChapters.compareTo(manga2.libraryManga.totalChapters)
+                    manga1.libraryManga.wholeChapters.compareTo(manga2.libraryManga.wholeChapters)
                 }
                 LibrarySort.Type.LatestChapter -> {
                     compareValues(manga1.libraryManga.latestUpload, manga2.libraryManga.latestUpload)

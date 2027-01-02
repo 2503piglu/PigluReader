@@ -39,3 +39,68 @@ fun RemoveMangaDialog(
         },
     )
 }
+
+@Composable
+fun CollectDetailsDialog(
+    sourceName: String,
+    isForTotalChapters: Boolean,
+    onDismissRequest: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    ConfirmDialog(
+        title = stringResource(MR.strings.action_collect_details),
+        text = if (isForTotalChapters) {
+            stringResource(MR.strings.collect_details_confirm_total, sourceName)
+        } else {
+            stringResource(MR.strings.collect_details_confirm, sourceName)
+        },
+        confirmLabel = stringResource(MR.strings.action_collect),
+        onDismissRequest = onDismissRequest,
+        onConfirm = onConfirm,
+    )
+}
+
+@Composable
+fun DeleteDetailsDialog(
+    sourceName: String,
+    onDismissRequest: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    ConfirmDialog(
+        title = stringResource(MR.strings.action_delete_details),
+        text = stringResource(MR.strings.collect_details_delete_confirm, sourceName),
+        confirmLabel = stringResource(MR.strings.action_delete),
+        onDismissRequest = onDismissRequest,
+        onConfirm = onConfirm,
+    )
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirmLabel: String,
+    onDismissRequest: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_cancel))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismissRequest()
+                    onConfirm()
+                },
+            ) {
+                Text(text = confirmLabel)
+            }
+        },
+        title = { Text(text = title) },
+        text = { Text(text = text) },
+    )
+}
