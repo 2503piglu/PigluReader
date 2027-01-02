@@ -18,6 +18,7 @@ import mihon.domain.manga.interactor.CreateMerge
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.service.SourceManager
 
 /**
