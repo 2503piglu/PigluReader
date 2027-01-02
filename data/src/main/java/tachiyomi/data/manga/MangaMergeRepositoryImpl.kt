@@ -49,6 +49,14 @@ class MangaMergeRepositoryImpl(
         }
     }
 
+    override suspend fun setChapterUpdates(mergeId: Long, mangaId: Long, getChapterUpdates: Boolean) {
+        database.mergedQueries.setChapterUpdates(
+            getChapterUpdates = getChapterUpdates,
+            mergeId = mergeId,
+            mangaId = mangaId,
+        )
+    }
+
     override suspend fun deleteById(id: Long) {
         database.mergedQueries.deleteById(id)
     }
@@ -64,16 +72,27 @@ class MangaMergeRepositoryImpl(
             .toSet()
     }
 
-    override suspend fun recordAutoMergeSearches(mangaId: Long, sourceIds: Collection<Long>, searchedAt: Instant) {
+    override suspend fun recordAutoMergeSearches(
+        mangaId: Long,
+        matchesBySource: Map<Long, Long?>,
+        searchedAt: Instant,
+    ) {
         database.transaction {
-            sourceIds.forEach { sourceId ->
+            matchesBySource.forEach { (sourceId, matchMangaId) ->
                 database.auto_merge_searchQueries.upsert(
                     mangaId = mangaId,
                     sourceId = sourceId,
                     searchedAt = searchedAt.toEpochMilliseconds(),
+                    matchMangaId = matchMangaId,
                 )
             }
         }
+    }
+
+    override suspend fun getAutoMergeMatches(mangaId: Long): List<Long> {
+        return database.auto_merge_searchQueries
+            .getMatchMangaIds(mangaId)
+            .awaitAsList()
     }
 
     override suspend fun getChapterPicks(mergeId: Long): Map<Double, Long> {
@@ -113,6 +132,23 @@ class MangaMergeRepositoryImpl(
                     lastCheckedAt = it.last_checked_at?.let(Instant::fromEpochMilliseconds),
                     pinned = it.pinned,
                     manualOrder = it.manual_order,
+                )
+            }
+    }
+
+    override suspend fun getRankStatsBySource(): Map<Long, MergedSourceRankStat> {
+        return database.merged_source_rankQueries
+            .getTotalsBySource()
+            .awaitAsList()
+            .associate {
+                it.source_id to MergedSourceRankStat(
+                    mangaId = -1,
+                    firstSeenWins = it.first_seen_wins ?: 0,
+                    races = it.races ?: 0,
+                    realPageSuccesses = it.real_page_successes ?: 0,
+                    realPageChecks = it.real_page_checks ?: 0,
+                    totalFetchMs = it.total_fetch_ms ?: 0,
+                    fetchCount = it.fetch_count ?: 0,
                 )
             }
     }

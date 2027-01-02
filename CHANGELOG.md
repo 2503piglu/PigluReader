@@ -15,10 +15,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Add "Auto-merge this manga" to a manga's menu, to search your other sources for just that manga instead of the whole library
 - Add "Repair read progress" in Settings > Advanced, which marks chapters read or unread again from your downloads and reading history, and lists every change before applying it
 - Bundle the Keiyoushi extension repository by default, so sources are available right after install without adding a repo manually
-- Add a "Merge with another source" action on the manga screen, linking a followed title to the same title on another source. New chapters are checked across every linked source and whichever one posts a chapter first is what you read, instead of being stuck on one source's own schedule
+- Add a "Merge with another source" action on the manga screen, linking a followed title to the same title on another source. A source you link by hand is pinned, so it's checked on every update next to the manga's first source, and chapters the first source doesn't have come from it
 - Check for updates straight from the PigluReader GitHub repository, and build and publish a new release automatically on every push to `main`, so new versions no longer need to be installed by hand
 - Add an "Install all extensions" action in the Extensions screen's overflow menu, to install every bundled-repo extension in one tap instead of one at a time
-- Add an "Auto-merge for latest updates" action in the Library screen's overflow menu: searches every favorited manga across your enabled sources and links in any clear match, instead of using "Merge with another source" one manga at a time
+- Add an "Auto-merge for latest updates" action in the Library screen's overflow menu: looks for every favorited manga on your other sources and links the one with the newest chapters, instead of using "Merge with another source" one manga at a time
 - Show "In use" / "Not in use" on each installed extension in the Extensions screen, based on whether it currently backs anything in your library
 - New app icon and in-app logo: a bespectacled, bearded pig mascot reading an open book, on a teal background, replacing Mihon's logo
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
@@ -56,6 +56,11 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Use the installed WebView's Chrome version in the default user agent ([@AwkwardPeak7](https://github.com/AwkwardPeak7)) ([#4224](https://github.com/mihonapp/mihon/pull/4224))
 - Match Komga, Kavita and Suwayomi enhanced trackers to their sources by source ID instead of class name ([@AwkwardPeak7](https://github.com/AwkwardPeak7)) ([#4419](https://github.com/mihonapp/mihon/pull/4419))
 - Use Material3 ModalBottomSheet instead of a vendored one for phones in AdaptiveSheet ([@AntsyLich](https://github.com/AntsyLich))
+- "Auto-merge for latest updates" and "Auto-merge this manga" link only the source with the newest chapters, instead of every source that has the manga. A wrong chapter number far above the rest, split chapters and lists that start over each season don't make a source the newest
+- A merged manga keeps the chapters of the source it was first added from. Only chapters that source doesn't have come from the one with the newest chapters, and only a chapter both of them skipped comes from a third. A copy you picked, downloaded, read or started still stays
+- On manga merged before, the sources that aren't needed stay linked and keep their chapters, but rest. "Source ranking" shows what each source does
+- "Find another source" links the source it finds for just that chapter, and first tries the ones already known to have the manga before searching everywhere
+- The chosen source's chapters show as soon as "Auto-merge" is done, without each source being opened a second time
 
 ### Improved
 - When a merged manga's chapter fails to download, download it from another linked source that has it
@@ -67,7 +72,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Let "Auto-merge for latest updates" also search for a merged manga under the names it has on its other sources, so more of the same manga are found under a different name
 - Make later runs of "Auto-merge for latest updates" much quicker: sources already searched for a manga in the last 30 days are skipped, so only new manga and newly added sources are searched. "Auto-merge this manga" still searches every source
 - Make "Auto-merge for latest updates" faster by searching more sources at once and giving up sooner on sources that are slow or down
-- Speed up library updates for merged manga by checking only its top-ranked sources each time, instead of every linked source. The rest are checked about once a week, spread over several days, so nothing stops being watched. If every top source is failing, all linked sources are checked at once to recover. No chapter is ever hidden or dropped, and no linked source is ever removed on its own
+- Speed up library updates for merged manga by checking only two sources each time: the manga's first one and the one with the newest chapters. The others rest, and are checked about once a month, or within days when new chapters stop coming, the newest source keeps failing, or a chapter was skipped. If one of them has got ahead, it takes over
 - Download the page being read first in online chapters ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))
 - Load ahead only in the chapter being read so it loads sooner, and download an adjacent chapter's pages only near it ([@AntsyLich](https://github.com/AntsyLich))
 - Scroll smoothly with the mouse wheel in long strip, instead of jumping with each notch ([@AntsyLich](https://github.com/AntsyLich))

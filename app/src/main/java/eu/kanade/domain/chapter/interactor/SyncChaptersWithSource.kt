@@ -64,14 +64,7 @@ class SyncChaptersWithSource(
         val now = Clock.System.now().toLocalDateTime(timeZone)
         val nowInstant = now.toInstant(timeZone)
 
-        val sourceChapters = rawSourceChapters
-            .distinctBy { it.url }
-            .mapIndexed { i, sChapter ->
-                Chapter.create()
-                    .copyFromSChapter(sChapter)
-                    .copy(name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) })
-                    .copy(mangaId = manga.id, sourceOrder = i.toLong())
-            }
+        val recognizedChapters = recognize(rawSourceChapters, manga, source)
 
         val dbChapters = chapterRepository.getChapterByMangaId(manga.id)
         val dbChaptersByUrl = dbChapters.associateBy { it.url }
@@ -83,25 +76,6 @@ class SyncChaptersWithSource(
         // Used to not set upload date of older chapters
         // to a higher value than newer chapters
         var maxSeenUploadDate: Instant? = null
-
-        // Update metadata from source if necessary.
-        val preparedChapters = if (source is HttpSource) {
-            val sManga = manga.toSManga()
-            sourceChapters.map { chapter ->
-                val sChapter = chapter.toSChapter()
-                @Suppress("DEPRECATION")
-                source.prepareNewChapter(sChapter, sManga)
-                chapter.copyFromSChapter(sChapter)
-            }
-        } else {
-            sourceChapters
-        }
-
-        // Recognize chapter numbers, from the whole list since names alone don't always tell.
-        val recognizedChapters = preparedChapters
-            .zip(ChapterRecognition.parseChapterNumbers(manga.title, preparedChapters)) { chapter, numbering ->
-                chapter.copy(chapterNumber = numbering.chapter?.let(ChapterRecognition::toDouble) ?: -1.0)
-            }
 
         for (chapter in recognizedChapters) {
             if (!sourceUrls.add(chapter.url)) continue
@@ -240,5 +214,40 @@ class SyncChaptersWithSource(
         updateManga.awaitUpdateFetchIntervalAndLastUpdate(manga, timeZone, now, fetchWindow, foundRelease)
 
         return added.filterNot { it.url in changedOrDuplicateReadUrls || it.scanlator in excludedScanlators }
+    }
+
+    /**
+     * Turns what [source] lists for [manga] into chapters, without saving any.
+     *
+     * @param rawSourceChapters the whole list, since chapter numbers can depend on the chapters around them.
+     */
+    fun recognize(rawSourceChapters: List<SChapter>, manga: Manga, source: Source): List<Chapter> {
+        val sourceChapters = rawSourceChapters
+            .distinctBy { it.url }
+            .mapIndexed { i, sChapter ->
+                Chapter.create()
+                    .copyFromSChapter(sChapter)
+                    .copy(name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) })
+                    .copy(mangaId = manga.id, sourceOrder = i.toLong())
+            }
+
+        // Update metadata from source if necessary.
+        val preparedChapters = if (source is HttpSource) {
+            val sManga = manga.toSManga()
+            sourceChapters.map { chapter ->
+                val sChapter = chapter.toSChapter()
+                @Suppress("DEPRECATION")
+                source.prepareNewChapter(sChapter, sManga)
+                chapter.copyFromSChapter(sChapter)
+            }
+        } else {
+            sourceChapters
+        }
+
+        // Recognize chapter numbers, from the whole list since names alone don't always tell.
+        return preparedChapters
+            .zip(ChapterRecognition.parseChapterNumbers(manga.title, preparedChapters)) { chapter, numbering ->
+                chapter.copy(chapterNumber = numbering.chapter?.let(ChapterRecognition::toDouble) ?: -1.0)
+            }
     }
 }

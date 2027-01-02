@@ -12,6 +12,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import eu.kanade.tachiyomi.ui.manga.MergedSourceRole
 import eu.kanade.tachiyomi.ui.manga.RankedSourceInfo
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
@@ -63,7 +64,7 @@ private fun RankedSourceRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = source.sourceName, style = MaterialTheme.typography.bodyLarge)
-            Text(text = reasonText(source.reason), style = MaterialTheme.typography.bodySmall)
+            Text(text = descriptionOf(source), style = MaterialTheme.typography.bodySmall)
         }
         if (canMoveUp) {
             IconButton(onClick = onMoveUp) {
@@ -81,6 +82,25 @@ private fun RankedSourceRow(
             )
         }
     }
+}
+
+/** What the source does for the manga, and anything that's wrong with it or that the user set. */
+@Composable
+private fun descriptionOf(source: RankedSourceInfo): String {
+    val role = when (source.role) {
+        MergedSourceRole.FIRST -> stringResource(MR.strings.merged_source_role_first)
+        MergedSourceRole.NEWEST -> stringResource(MR.strings.merged_source_role_newest)
+        MergedSourceRole.RESTING -> stringResource(MR.strings.merged_source_role_resting)
+        null -> return reasonText(source.reason)
+    }
+    val isReasonWorthAdding = when (source.reason) {
+        RankMergedSources.Reason.PINNED,
+        RankMergedSources.Reason.PAGES_FAILING,
+        RankMergedSources.Reason.PLACEHOLDER_ONLY,
+        -> true
+        else -> false
+    }
+    return if (isReasonWorthAdding) "$role\n${reasonText(source.reason)}" else role
 }
 
 @Composable

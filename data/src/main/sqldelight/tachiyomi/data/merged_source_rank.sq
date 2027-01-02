@@ -27,6 +27,20 @@ CREATE TABLE merged_source_rank(
 getByMergeId:
 SELECT * FROM merged_source_rank WHERE merge_id = :mergeId;
 
+-- How each source did over every merged manga it's linked to, to judge it for one it isn't linked to yet.
+getTotalsBySource:
+SELECT
+    manga.source_id,
+    CAST(sum(first_seen_wins) AS INTEGER) AS first_seen_wins,
+    CAST(sum(races) AS INTEGER) AS races,
+    CAST(sum(real_page_successes) AS INTEGER) AS real_page_successes,
+    CAST(sum(real_page_checks) AS INTEGER) AS real_page_checks,
+    CAST(sum(total_fetch_ms) AS INTEGER) AS total_fetch_ms,
+    CAST(sum(fetch_count) AS INTEGER) AS fetch_count
+FROM merged_source_rank
+JOIN manga ON manga.id = merged_source_rank.manga_id
+GROUP BY manga.source_id;
+
 recordCheckSuccess:
 INSERT INTO merged_source_rank(
     merge_id, manga_id, first_seen_wins, races, had_only_placeholders, total_fetch_ms, fetch_count,

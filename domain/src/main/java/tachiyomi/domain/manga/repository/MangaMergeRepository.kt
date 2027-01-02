@@ -13,6 +13,9 @@ interface MangaMergeRepository {
 
     suspend fun insert(reference: MergedMangaReference): Long?
 
+    /** Sets whether [mangaId] is checked on every update of [mergeId], or rests. */
+    suspend fun setChapterUpdates(mergeId: Long, mangaId: Long, getChapterUpdates: Boolean)
+
     suspend fun deleteById(id: Long)
 
     suspend fun deleteByMergeId(mergeId: Long)
@@ -20,7 +23,11 @@ interface MangaMergeRepository {
     /** The sources auto-merge searched for library entry [mangaId] at or after [since]. */
     suspend fun getAutoMergeSearchedSourceIds(mangaId: Long, since: Instant): Set<Long>
 
-    suspend fun recordAutoMergeSearches(mangaId: Long, sourceIds: Collection<Long>, searchedAt: Instant)
+    /** @param matchesBySource the id of the manga found on each searched source, or null where there was none. */
+    suspend fun recordAutoMergeSearches(mangaId: Long, matchesBySource: Map<Long, Long?>, searchedAt: Instant)
+
+    /** The manga auto-merge found for library entry [mangaId] on other sources, linked or not. */
+    suspend fun getAutoMergeMatches(mangaId: Long): List<Long>
 
     /** The manga id of the linked source whose copy the user chose to use for each chapter number, by chapter number. */
     suspend fun getChapterPicks(mergeId: Long): Map<Double, Long>
@@ -33,6 +40,9 @@ interface MangaMergeRepository {
 
     /** How well each of [mergeId]'s linked sources has done, for [tachiyomi.domain.manga.interactor.RankMergedSources]. */
     suspend fun getRankStats(mergeId: Long): List<MergedSourceRankStat>
+
+    /** How well each source has done over every merged manga it's linked to, by source id. */
+    suspend fun getRankStatsBySource(): Map<Long, MergedSourceRankStat>
 
     /** Records that [mangaId] was checked, crediting [wins] races it was first for and [races] it took part in. */
     suspend fun recordSourceCheck(

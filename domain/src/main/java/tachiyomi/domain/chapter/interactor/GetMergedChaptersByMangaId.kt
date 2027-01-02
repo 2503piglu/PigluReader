@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.manga.model.firstSourceMangaId
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import kotlin.time.Instant
 
@@ -24,9 +25,20 @@ class GetMergedChaptersByMangaId(
     suspend fun subscribe(mergeId: Long): Flow<List<Chapter>> {
         val picks = mangaMergeRepository.getChapterPicks(mergeId)
         val foldedPartNumbers = getFoldedPartNumbers(mergeId)
+        val firstMangaId = getFirstMangaId(mergeId)
         return subscribeAllCopies(mergeId).map {
-            dedupe(it, pickedMangaIds = picks, foldedPartNumbers = foldedPartNumbers)
+            dedupe(
+                it,
+                firstMangaId = firstMangaId,
+                pickedMangaIds = picks,
+                foldedPartNumbers = foldedPartNumbers,
+            )
         }
+    }
+
+    /** The linked source [mergeId] was first added from, whose copies [dedupe] keeps. */
+    suspend fun getFirstMangaId(mergeId: Long): Long? {
+        return mangaMergeRepository.getReferencesByMergeId(mergeId).firstSourceMangaId()
     }
 
     /** Every chapter number folded into another of [mergeId]'s chapters, across every base chapter. */
@@ -47,10 +59,13 @@ class GetMergedChaptersByMangaId(
      * Keeps one copy per chapter number:
      * - The copy from [pickedMangaIds]' manga for that chapter number, if the user chose one and it's present.
      * - Else, a copy in [preferredIds] if there is one, so a chapter already downloaded from one source isn't
-     *   hidden behind another source's copy, then a copy already read, so a chapter read on one source doesn't
-     *   show as unread from another, then the one uploaded first — a copy whose name marks it a placeholder
-     *   loses to any other copy, so a placeholder never hides real content, even if it's the downloaded or read
-     *   one. It only wins when every copy of that chapter number is a placeholder.
+     *   hidden behind another source's copy.
+     * - Else, a copy the user read, started or bookmarked, so its place isn't lost.
+     * - Else, the copy from [firstMangaId], the source the manga was added from. Linking another source never
+     *   replaces what's already there, and for the same reason the copy the app had first comes next.
+     *
+     * A copy whose name marks it a placeholder loses to any other copy, so a placeholder never hides real content,
+     * even if it's the downloaded or read one. It only wins when every copy of that chapter number is a placeholder.
      *
      * The result keeps a read mark from any copy of the chapter, placeholder included, so switching away from a
      * read placeholder never turns the chapter unread again.
@@ -60,6 +75,7 @@ class GetMergedChaptersByMangaId(
      */
     fun dedupe(
         chapters: List<Chapter>,
+        firstMangaId: Long?,
         preferredIds: Set<Long> = emptySet(),
         pickedMangaIds: Map<Double, Long> = emptyMap(),
         foldedPartNumbers: Set<Double> = emptySet(),
@@ -67,7 +83,7 @@ class GetMergedChaptersByMangaId(
     ): List<Chapter> {
         return chapters.groupBy { it.chapterNumber }
             .filterKeys { it !in foldedPartNumbers || it in alwaysShowNumbers }
-            .map { (chapterNumber, copies) -> copies.pick(preferredIds, pickedMangaIds[chapterNumber]) }
+            .map { (chapterNumber, copies) -> copies.pick(firstMangaId, preferredIds, pickedMangaIds[chapterNumber]) }
             .sortedByDescending { it.chapterNumber }
     }
 
@@ -77,13 +93,14 @@ class GetMergedChaptersByMangaId(
      */
     fun foldedCopies(
         chapters: List<Chapter>,
+        firstMangaId: Long?,
         foldedPartNumbers: Set<Double>,
         preferredIds: Set<Long> = emptySet(),
         pickedMangaIds: Map<Double, Long> = emptyMap(),
     ): List<Chapter> {
         return chapters.groupBy { it.chapterNumber }
             .filterKeys { it in foldedPartNumbers }
-            .map { (chapterNumber, copies) -> copies.pick(preferredIds, pickedMangaIds[chapterNumber]) }
+            .map { (chapterNumber, copies) -> copies.pick(firstMangaId, preferredIds, pickedMangaIds[chapterNumber]) }
             .sortedBy { it.chapterNumber }
     }
 
@@ -98,12 +115,17 @@ class GetMergedChaptersByMangaId(
         return allCopies.filter { it.chapterNumber in chapterNumbers }
     }
 
-    private fun List<Chapter>.pick(preferredIds: Set<Long>, pickedMangaId: Long?): Chapter {
+    private fun List<Chapter>.pick(firstMangaId: Long?, preferredIds: Set<Long>, pickedMangaId: Long?): Chapter {
         val winner = pickedMangaId?.let { id -> find { it.mangaId == id } } ?: run {
             val realCopies = filterNot { it.isPlaceholder }.ifEmpty { this }
             val preferred = realCopies.filter { it.id in preferredIds }.ifEmpty { realCopies }
-            val readFirst = preferred.filter { it.read }.ifEmpty { preferred }
-            readFirst.minByOrNull { it.dateUpload ?: Instant.DISTANT_FUTURE } ?: first()
+            val used = preferred
+                .filter { it.read || it.lastPageRead > 0 || it.bookmark }
+                .ifEmpty { preferred }
+            val uploadedFirst = compareBy<Chapter> { it.dateUpload ?: Instant.DISTANT_FUTURE }
+            val keptMangaId = firstMangaId?.takeIf { id -> used.any { it.mangaId == id } }
+                ?: used.minWith(compareBy<Chapter> { it.dateFetch }.then(uploadedFirst)).mangaId
+            used.filter { it.mangaId == keptMangaId }.minWith(uploadedFirst)
         }
         val readAnywhere = any { it.read }
         return if (readAnywhere && !winner.read) winner.copy(read = true) else winner

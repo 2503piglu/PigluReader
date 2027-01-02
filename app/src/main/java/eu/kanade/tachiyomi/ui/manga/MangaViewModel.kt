@@ -112,6 +112,7 @@ import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.model.MergedSourceRankStat
+import tachiyomi.domain.manga.model.MergedSourceRoles
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.domain.source.model.MERGED_SOURCE_ID
@@ -648,6 +649,11 @@ class MangaViewModel(
         } else {
             emptyMap()
         }
+        val firstMangaId = if (manga.source == MERGED_SOURCE_ID) {
+            getMergedChaptersByMangaId.getFirstMangaId(manga.id)
+        } else {
+            null
+        }
         val chapterFolds = if (manga.source == MERGED_SOURCE_ID) {
             mangaMergeRepository.getChapterFolds(manga.id)
         } else {
@@ -658,6 +664,7 @@ class MangaViewModel(
             val picks = mangaMergeRepository.getChapterPicks(manga.id)
             getMergedChaptersByMangaId.dedupe(
                 this,
+                firstMangaId = firstMangaId,
                 preferredIds = copiesToShow,
                 pickedMangaIds = picks,
                 foldedPartNumbers = chapterFolds.values.flatten().toSet(),
@@ -676,7 +683,7 @@ class MangaViewModel(
 
             val allSourceOptions = allSourceOptionsByNumber[chapter.chapterNumber].orEmpty()
             val foldedParts = chapterFolds[chapter.chapterNumber]?.let {
-                getMergedChaptersByMangaId.foldedCopies(this, it)
+                getMergedChaptersByMangaId.foldedCopies(this, firstMangaId, it)
             }.orEmpty()
             ChapterList.Item(
                 chapter = chapter,
@@ -889,8 +896,10 @@ class MangaViewModel(
     }
 
     private suspend fun buildRankedSourceInfo(): List<RankedSourceInfo> {
-        val references = mangaMergeRepository.getMangaIdsByMergeId(mangaId)
+        val mergedReferences = mangaMergeRepository.getReferencesByMergeId(mangaId)
+        val references = mergedReferences.map { it.mangaId }
         val stats = mangaMergeRepository.getRankStats(mangaId).associateBy { it.mangaId }
+        val roles = MergedSourceRoles.of(mergedReferences, stats)
         val mangaById = references.mapNotNull { id -> getManga.await(id)?.let { id to it } }.toMap()
         val chaptersByManga = references.associateWith { getChaptersByMangaId.await(it) }
         val ranked = rankMergedSources.await(
@@ -912,6 +921,12 @@ class MangaViewModel(
                 sourceName = sourceManager.getOrStub(manga.source).getNameForMangaInfo(sourcePreferences),
                 reason = rank.reason,
                 pinned = stats[rank.mangaId]?.pinned == true,
+                role = when {
+                    rank.mangaId == roles.first -> MergedSourceRole.FIRST
+                    rank.mangaId in roles.resting -> MergedSourceRole.RESTING
+                    roles.newest.singleOrNull() == rank.mangaId -> MergedSourceRole.NEWEST
+                    else -> null
+                },
             )
         }
     }
@@ -1641,11 +1656,19 @@ data class ChapterSourceOption(
     val sourceName: String,
 )
 
-/** PigluReader customization: a linked source's rank, for the "source ranking" dialog. */
+/** PigluReader customization: what a linked source does for a merged manga, see [MergedSourceRoles]. */
+enum class MergedSourceRole { FIRST, NEWEST, RESTING }
+
+/**
+ * PigluReader customization: a linked source's rank, for the "source ranking" dialog.
+ *
+ * @param role null for a source the user pinned or moved, or while no newest source is picked yet.
+ */
 @Immutable
 data class RankedSourceInfo(
     val mangaId: Long,
     val sourceName: String,
     val reason: RankMergedSources.Reason,
     val pinned: Boolean,
+    val role: MergedSourceRole?,
 )

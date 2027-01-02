@@ -12,8 +12,8 @@ import tachiyomi.domain.source.model.MERGED_SOURCE_ID
 import kotlin.time.Clock
 
 /**
- * PigluReader customization: links [target] into [current]'s library entry so the library
- * updater checks both sources and keeps whichever posts a chapter first (see `MergedSource`).
+ * PigluReader customization: links [target] into [current]'s library entry, for the chapters
+ * [current]'s own source doesn't have (see `MergedSource`).
  * The first call for a manga creates the virtual "merged" entry, carries over its categories and
  * moves favorite status onto it; a further call on an already-merged entry just adds another
  * linked source.
@@ -26,7 +26,8 @@ class CreateMerge(
     private val setMangaCategories: SetMangaCategories,
     private val updateManga: UpdateManga,
 ) {
-    suspend fun await(current: Manga, target: Manga): Manga {
+    /** @param getChapterUpdates whether [target] is checked on every update, or only used for the chapters it has now. */
+    suspend fun await(current: Manga, target: Manga, getChapterUpdates: Boolean = true): Manga {
         val mergedManga = if (current.source == MERGED_SOURCE_ID) {
             current
         } else {
@@ -38,7 +39,7 @@ class CreateMerge(
                 id = -1,
                 mergeId = mergedManga.id,
                 mangaId = target.id,
-                getChapterUpdates = true,
+                getChapterUpdates = getChapterUpdates,
                 isInfoManga = false,
             ),
         )

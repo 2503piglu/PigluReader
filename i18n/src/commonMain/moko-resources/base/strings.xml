@@ -90,13 +90,13 @@
     <string name="action_update_category">Update category</string>
     <string name="action_open_random_manga">Open random entry</string>
     <string name="action_auto_merge_library">Auto-merge for latest updates</string>
-    <string name="auto_merge_library_started">Searching every manga in your library for faster sources… this can take a while, and the notification shows how far it got</string>
+    <string name="auto_merge_library_started">Looking for the source with the newest chapters for every manga in your library… this can take a while, and the notification shows how far it got</string>
     <string name="auto_merge_library_result">Linked %1$d source(s) across %2$d manga</string>
-    <string name="auto_merge_library_no_matches">Didn\'t find any new matching sources</string>
+    <string name="auto_merge_library_no_matches">No other source has newer chapters, so nothing was linked</string>
     <string name="auto_merge_library_progress">Searching manga %1$d of %2$d</string>
     <string name="auto_merge_library_already_running">Auto-merge is already running</string>
     <string name="action_auto_merge_manga">Auto-merge this manga</string>
-    <string name="auto_merge_manga_started">Searching your other sources for this manga. The notification shows what it links</string>
+    <string name="auto_merge_manga_started">Looking for the source with the newest chapters of this manga. Your own source\'s chapters stay. The notification shows what it links</string>
     <string name="chapter_no_content_yet">No content yet</string>
     <string name="choose_chapter_source_title">Choose chapter source</string>
     <string name="choose_chapter_source_batch_title">Choose source for %1$d chapters</string>
@@ -113,6 +113,9 @@
     <string name="merged_source_ranking_pin">Pin to top</string>
     <string name="merged_source_ranking_unpin">Unpin</string>
     <string name="merged_source_ranking_move_up">Move up</string>
+    <string name="merged_source_role_first">Your first source. Its chapters always stay</string>
+    <string name="merged_source_role_newest">Newest chapters. Checked on every update</string>
+    <string name="merged_source_role_resting">Resting. Its chapters stay, and it\'s only checked now and then</string>
     <string name="merged_source_rank_reason_pinned">Pinned</string>
     <string name="merged_source_rank_reason_moved">Moved here</string>
     <string name="merged_source_rank_reason_pages_failing">Pages failing to load</string>

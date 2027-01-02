@@ -15,7 +15,6 @@ import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -46,8 +45,6 @@ class AutoMergeWorker(private val context: Context, workerParams: WorkerParamete
 
     @Inject private lateinit var autoMergeLibraryForLatestUpdates: AutoMergeLibraryForLatestUpdates
 
-    @Inject private lateinit var mergedSource: MergedSource
-
     @Inject private lateinit var securityPreferences: SecurityPreferences
 
     private val progressNotificationBuilder by lazy {
@@ -74,8 +71,6 @@ class AutoMergeWorker(private val context: Context, workerParams: WorkerParamete
                 val result = autoMergeLibraryForLatestUpdates.await(mangaId) { done, total, manga ->
                     showProgress(done, total, manga.title)
                 }
-                // Until the newly linked sources are checked, a merged entry shows no more chapters than before
-                result.mergedManga.forEach { mergedSource.fetchChaptersAndSync(it, downloadChapters = false) }
                 showResult(result)
                 Result.success()
             } catch (e: Exception) {

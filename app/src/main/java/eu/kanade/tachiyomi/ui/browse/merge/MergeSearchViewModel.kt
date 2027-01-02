@@ -35,6 +35,7 @@ class MergeSearchViewModel(
     private val getMangaById: GetManga,
     preferences: SourcePreferences,
     private val createMerge: CreateMerge,
+    private val mangaMergeRepository: MangaMergeRepository,
 ) : SearchViewModel(
     sourcePreferences = sourcePreferences,
     sourceManager = sourceManager,
@@ -67,6 +68,8 @@ class MergeSearchViewModel(
         viewModelScope.launch {
             val current = getMangaById.await(mangaId) ?: return@launch
             val merged = createMerge.await(current, target)
+            // The user picked this source by hand, so it's checked whichever source is newest
+            mangaMergeRepository.setSourcePinned(merged.id, target.id, pinned = true)
             _mergedMangaId.value = merged.id
         }
     }

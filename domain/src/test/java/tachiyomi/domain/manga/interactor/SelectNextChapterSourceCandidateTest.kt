@@ -10,8 +10,8 @@ class SelectNextChapterSourceCandidateTest {
 
     private val interactor = SelectNextChapterSourceCandidate()
 
-    private fun copy(mangaId: Long, chapterId: Long = mangaId) =
-        SelectNextChapterSourceCandidate.Copy(mangaId, chapterId)
+    private fun copy(mangaId: Long, chapterUrl: String = "$mangaId") =
+        SelectNextChapterSourceCandidate.Copy(mangaId, chapterUrl)
 
     @Test
     fun `picks the best-ranked copy that is not the current source`() {

@@ -40,7 +40,11 @@ class GetMergedChaptersByMangaIdTest {
         val real = chapter(id = 2, mangaId = 20, name = "Chapter 29")
 
         // The placeholder is the downloaded/preferred copy, yet the real copy must still win.
-        val result = interactor.dedupe(listOf(placeholder, real), preferredIds = setOf(placeholder.id))
+        val result = interactor.dedupe(
+            listOf(placeholder, real),
+            firstMangaId = null,
+            preferredIds = setOf(placeholder.id),
+        )
 
         result shouldBe listOf(real)
     }
@@ -50,7 +54,7 @@ class GetMergedChaptersByMangaIdTest {
         val placeholder = chapter(id = 1, mangaId = 10, name = "Ch.29 : placeholder", read = true)
         val real = chapter(id = 2, mangaId = 20, name = "Chapter 29", read = false)
 
-        val result = interactor.dedupe(listOf(placeholder, real))
+        val result = interactor.dedupe(listOf(placeholder, real), firstMangaId = null)
 
         // The real copy wins, but keeps the read mark the placeholder had.
         result shouldBe listOf(real.copy(read = true))
@@ -60,7 +64,7 @@ class GetMergedChaptersByMangaIdTest {
     fun `placeholder as the only copy is kept and stays a placeholder`() {
         val placeholder = chapter(id = 1, mangaId = 10, name = "Ch.29 : placeholder")
 
-        val result = interactor.dedupe(listOf(placeholder))
+        val result = interactor.dedupe(listOf(placeholder), firstMangaId = null)
 
         result shouldBe listOf(placeholder)
         result.single().isPlaceholder shouldBe true
@@ -73,7 +77,7 @@ class GetMergedChaptersByMangaIdTest {
         val realB = chapter(id = 3, mangaId = 30, name = "Chapter 29", dateUpload = Instant.fromEpochMilliseconds(1))
 
         // Among the real copies, the earliest upload still wins, same as before placeholders existed.
-        val result = interactor.dedupe(listOf(placeholder, realA, realB))
+        val result = interactor.dedupe(listOf(placeholder, realA, realB), firstMangaId = null)
 
         result shouldBe listOf(realB.copy(read = true))
     }
@@ -85,6 +89,7 @@ class GetMergedChaptersByMangaIdTest {
 
         val result = interactor.dedupe(
             listOf(real, pickedPlaceholder),
+            firstMangaId = null,
             pickedMangaIds = mapOf(1.0 to pickedPlaceholder.mangaId),
         )
 
@@ -98,6 +103,7 @@ class GetMergedChaptersByMangaIdTest {
 
         val result = interactor.dedupe(
             listOf(downloaded, picked),
+            firstMangaId = null,
             preferredIds = setOf(downloaded.id),
             pickedMangaIds = mapOf(1.0 to picked.mangaId),
         )
@@ -112,6 +118,7 @@ class GetMergedChaptersByMangaIdTest {
 
         val result = interactor.dedupe(
             listOf(downloaded, other),
+            firstMangaId = null,
             preferredIds = setOf(downloaded.id),
             pickedMangaIds = mapOf(1.0 to 999L),
         )
@@ -125,7 +132,7 @@ class GetMergedChaptersByMangaIdTest {
         val chapter2A = chapter(id = 2, mangaId = 10, chapterNumber = 2.0, name = "placeholder")
         val chapter2B = chapter(id = 3, mangaId = 20, chapterNumber = 2.0)
 
-        val result = interactor.dedupe(listOf(chapter1, chapter2A, chapter2B))
+        val result = interactor.dedupe(listOf(chapter1, chapter2A, chapter2B), firstMangaId = null)
 
         result shouldBe listOf(chapter2B, chapter1)
     }
@@ -163,7 +170,7 @@ class GetMergedChaptersByMangaIdTest {
         val base = chapter(id = 1, mangaId = 10, chapterNumber = 89.0)
         val part = chapter(id = 2, mangaId = 20, chapterNumber = 89.1)
 
-        val result = interactor.dedupe(listOf(base, part), foldedPartNumbers = setOf(89.1))
+        val result = interactor.dedupe(listOf(base, part), firstMangaId = null, foldedPartNumbers = setOf(89.1))
 
         result shouldBe listOf(base)
     }
@@ -175,6 +182,7 @@ class GetMergedChaptersByMangaIdTest {
 
         val result = interactor.dedupe(
             listOf(base, part),
+            firstMangaId = null,
             foldedPartNumbers = setOf(89.1),
             alwaysShowNumbers = setOf(89.1),
         )
@@ -191,9 +199,40 @@ class GetMergedChaptersByMangaIdTest {
 
         val result = interactor.foldedCopies(
             chapters = listOf(base, part1A, part1B, part2),
+            firstMangaId = null,
             foldedPartNumbers = setOf(89.1, 89.2),
         )
 
         result shouldBe listOf(part1B, part2)
+    }
+
+    @Test
+    fun `the first source keeps its copies whatever another source's upload dates are`() {
+        val kept = chapter(id = 1, mangaId = 10, dateUpload = Instant.fromEpochMilliseconds(9))
+        val uploadedFirst = chapter(id = 2, mangaId = 20, dateUpload = Instant.fromEpochMilliseconds(1))
+
+        interactor.dedupe(listOf(uploadedFirst, kept), firstMangaId = 10) shouldBe listOf(kept)
+    }
+
+    @Test
+    fun `a downloaded, started or bookmarked copy still wins over the first source's`() {
+        val kept = chapter(id = 1, mangaId = 10)
+        val other = chapter(id = 2, mangaId = 20)
+        val started = other.copy(lastPageRead = 5)
+        val bookmarked = other.copy(bookmark = true)
+
+        interactor.dedupe(listOf(kept, other), firstMangaId = 10, preferredIds = setOf(2)) shouldBe listOf(other)
+        interactor.dedupe(listOf(kept, started), firstMangaId = 10) shouldBe listOf(started)
+        interactor.dedupe(listOf(kept, bookmarked), firstMangaId = 10) shouldBe listOf(bookmarked)
+    }
+
+    @Test
+    fun `a source linked later doesn't replace another source's copy either`() {
+        val present = chapter(id = 1, mangaId = 20, dateUpload = Instant.fromEpochMilliseconds(9))
+            .copy(dateFetch = Instant.fromEpochMilliseconds(100))
+        val linkedLater = chapter(id = 2, mangaId = 30, dateUpload = Instant.fromEpochMilliseconds(1))
+            .copy(dateFetch = Instant.fromEpochMilliseconds(200))
+
+        interactor.dedupe(listOf(linkedLater, present), firstMangaId = 10) shouldBe listOf(present)
     }
 }

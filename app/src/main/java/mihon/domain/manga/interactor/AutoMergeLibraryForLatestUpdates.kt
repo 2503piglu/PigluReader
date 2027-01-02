@@ -21,6 +21,8 @@ import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.ChooseMergedSources
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
@@ -40,10 +42,11 @@ import kotlin.time.TimeSource
 
 /**
  * PigluReader customization: for every favorited manga, searches each of the user's enabled
- * sources by title and links any confident match in as another merge source (see [CreateMerge]),
- * so the whole library benefits from "whichever source posts first" without merging titles
- * one at a time. Only an exact (normalized) match with one of the titles the manga already has on its linked
- * sources is linked, to avoid merging the wrong manga under a similar name.
+ * sources by title, opens the chapter list of every confident match once, and links only the source
+ * with the newest chapters, next to the manga's own one (see [SettleMergedSources]). The other matches
+ * are remembered, so they can be looked at again without a new search. Only an exact (normalized) match
+ * with one of the titles the manga already has on its linked sources counts, to avoid merging the wrong
+ * manga under a similar name.
  */
 @Inject
 class AutoMergeLibraryForLatestUpdates(
@@ -53,7 +56,10 @@ class AutoMergeLibraryForLatestUpdates(
     private val sourceManager: SourceManager,
     private val sourcePreferences: SourcePreferences,
     private val networkToLocalManga: NetworkToLocalManga,
-    private val createMerge: CreateMerge,
+    private val getChaptersByMangaId: GetChaptersByMangaId,
+    private val chooseMergedSources: ChooseMergedSources,
+    private val openSourceChapters: OpenSourceChapters,
+    private val settleMergedSources: SettleMergedSources,
     private val getInUseSourceIds: GetInUseSourceIds,
     private val preferenceStore: PreferenceStore,
 ) {
@@ -72,10 +78,7 @@ class AutoMergeLibraryForLatestUpdates(
         val sources = candidateSources(onlyInUse = mangaId == null)
         if (sources.isEmpty()) return Result(mergedManga = emptyList(), sourcesAdded = 0)
 
-        val failingSources = FailingSources()
-        // The slots are shared by every manga searched at once, so one waiting on its slowest sources leaves the
-        // rest to the others
-        val searches = Searches(Semaphore(SEARCH_PARALLELISM), failingSources, SiteLimits(preferenceStore))
+        val searches = Searches(preferenceStore)
 
         val libraryManga = getLibraryManga.await()
             .map { it.manga }
@@ -94,7 +97,7 @@ class AutoMergeLibraryForLatestUpdates(
                             try {
                                 linkMatches(
                                     manga = manga,
-                                    sources = sources.filterNot(failingSources::isFailing),
+                                    sources = sources.filterNot(searches.failingSources::isFailing),
                                     searches = searches,
                                     skipRecentSearches = mangaId == null,
                                     timeLimit = MANGA_TIME_LIMIT.takeIf { mangaId == null },
@@ -127,6 +130,29 @@ class AutoMergeLibraryForLatestUpdates(
             .filter { inUseSourceIds == null || it.id in inUseSourceIds }
     }
 
+    /**
+     * Opens the chapter list of [entry]'s title on other sources, for a chapter none of the sources it uses has a
+     * working copy of. Nothing is linked.
+     *
+     * @param searchEverySource false to only open the sources already known to have the title, and true to search
+     * every other source the user enabled for it.
+     */
+    suspend fun openOtherSources(entry: Manga, searchEverySource: Boolean): List<SourceChapterList> {
+        val known = knownMatches(entry)
+        if (!searchEverySource) return open(known)
+
+        val linkedManga = linkedManga(entry)
+        val knownSourceIds = (linkedManga + known).mapTo(mutableSetOf()) { it.source }
+        val found = search(
+            titles = matchTitles(entry, linkedManga),
+            sources = candidateSources(onlyInUse = false).filterNot { it.id in knownSourceIds },
+            searches = Searches(preferenceStore),
+            deadline = null,
+        )
+        rememberSearches(entry, found)
+        return found.mapNotNull { it.list }
+    }
+
     /** Returns [manga]'s library entry once linked, and the number of new sources linked in for it. */
     private suspend fun linkMatches(
         manga: Manga,
@@ -135,6 +161,13 @@ class AutoMergeLibraryForLatestUpdates(
         skipRecentSearches: Boolean,
         timeLimit: Duration?,
     ): Pair<Manga, Int> {
+        // Merged by number, a later season would hide behind the first one
+        if (manga.source != MERGED_SOURCE_ID &&
+            chooseMergedSources.restartsNumbering(getChaptersByMangaId.await(manga.id))
+        ) {
+            return manga to 0
+        }
+
         val linkedManga = linkedManga(manga)
         val linkedSourceIds = linkedManga.mapTo(mutableSetOf()) { it.source }
         val recentlySearchedSourceIds = if (skipRecentSearches) {
@@ -142,36 +175,86 @@ class AutoMergeLibraryForLatestUpdates(
         } else {
             emptySet()
         }
-        val toSearch = sources.filterNot { it.id in linkedSourceIds || it.id in recentlySearchedSourceIds }
-        // A title in another script normalizes to nothing, and would match every other such title
-        val titles = (listOf(manga.title) + linkedManga.map { it.title })
-            .distinctBy { it.normalizedForMatch() }
-            .filter { it.normalizedForMatch().isNotEmpty() }
-        if (toSearch.isEmpty() || titles.isEmpty()) return manga to 0
+        // Asking for one manga means looking everywhere, and that's quicker where it was found before
+        val known = if (skipRecentSearches) emptyList() else knownMatches(manga)
+        val knownSourceIds = known.mapTo(mutableSetOf()) { it.source }
+        val toSearch = sources.filterNot {
+            it.id in linkedSourceIds || it.id in recentlySearchedSourceIds || it.id in knownSourceIds
+        }
 
         val deadline = timeLimit?.let { TimeSource.Monotonic.markNow() + it }
-        val results = supervisorScope {
-            toSearch
-                .map { source ->
-                    async {
-                        // The site's own limit first, so a search waiting on it doesn't hold a shared slot
-                        searches.siteLimits.forSource(source.id).withSlot {
-                            searches.slots.withPermit { findMatch(source, titles, searches, deadline) }
+        val found = search(matchTitles(manga, linkedManga), toSearch, searches, deadline)
+        val lists = open(known) + found.mapNotNull { it.list }
+        if (lists.isEmpty()) {
+            rememberSearches(manga, found)
+            return manga to 0
+        }
+        val result = settleMergedSources.await(manga, lists)
+        rememberSearches(result.entry, found)
+        return result.entry to result.sourcesAdded
+    }
+
+    private fun matchTitles(manga: Manga, linkedManga: List<Manga>): List<String> {
+        // A title in another script normalizes to nothing, and would match every other such title
+        return (listOf(manga.title) + linkedManga.map { it.title })
+            .distinctBy { it.normalizedForMatch() }
+            .filter { it.normalizedForMatch().isNotEmpty() }
+    }
+
+    /** Searches [sources] for [titles], if there are any, and opens the chapter list of each match. */
+    private suspend fun search(
+        titles: List<String>,
+        sources: List<HttpSource>,
+        searches: Searches,
+        deadline: TimeMark?,
+    ): List<Search> = supervisorScope {
+        sources.takeIf { titles.isNotEmpty() }.orEmpty()
+            .map { source ->
+                async {
+                    // The site's own limit first, so a search waiting on it doesn't hold a shared slot
+                    searches.siteLimits.forSource(source.id).withSlot {
+                        searches.slots.withPermit {
+                            val search = findMatch(source, titles, searches, deadline)
+                            if (search.match == null) return@withPermit search
+                            val list = openList(search.match)
+                            search.copy(list = list, answered = list != null)
                         }
                     }
                 }
-                .awaitAll()
-        }
+            }
+            .awaitAll()
+    }
 
-        val matches = results.mapNotNull { it.match }
-        var current = manga
-        for (match in matches) {
-            current = createMerge.await(current, match)
+    private suspend fun open(manga: List<Manga>): List<SourceChapterList> = supervisorScope {
+        manga.map { async { openList(it) } }.awaitAll().filterNotNull()
+    }
+
+    private suspend fun openList(manga: Manga): SourceChapterList? {
+        return try {
+            withTimeoutOrNull(OPEN_TIMEOUT) { openSourceChapters.await(manga) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Couldn't open ${manga.title} on source ${manga.source}" }
+            null
         }
-        // Only searches that got an answer, so a source that was down is searched again next time
-        val answeredSourceIds = results.filter { it.answered }.map { it.sourceId }
-        mangaMergeRepository.recordAutoMergeSearches(current.id, answeredSourceIds, searchedAt = Clock.System.now())
-        return current to matches.size
+    }
+
+    /** Only searches that got an answer, so a source that was down is searched again next time. */
+    private suspend fun rememberSearches(entry: Manga, searches: List<Search>) {
+        mangaMergeRepository.recordAutoMergeSearches(
+            mangaId = entry.id,
+            matchesBySource = searches.filter { it.answered }.associate { it.sourceId to it.match?.id },
+            searchedAt = Clock.System.now(),
+        )
+    }
+
+    /** The manga known to be [entry]'s on sources that aren't checked for it: resting ones, and ones never linked. */
+    private suspend fun knownMatches(entry: Manga): List<Manga> {
+        val references = mangaMergeRepository.getReferencesByMergeId(entry.id)
+        val checkedMangaIds = references.filter { it.getChapterUpdates }.map { it.mangaId }.toSet()
+        val matchIds = references.map { it.mangaId } + mangaMergeRepository.getAutoMergeMatches(entry.id)
+        return (matchIds.toSet() - checkedMangaIds).mapNotNull { getManga.await(it) }
     }
 
     /** [manga] itself, or every manga linked into it if it's a merged entry. */
@@ -223,13 +306,21 @@ class AutoMergeLibraryForLatestUpdates(
         return Search(source.id, answered = true, match = null)
     }
 
-    private class Search(val sourceId: Long, val answered: Boolean, val match: Manga?, val blocked: Boolean = false)
-
-    private class Searches(
-        val slots: Semaphore,
-        val failingSources: FailingSources,
-        val siteLimits: SiteLimits,
+    /** @param list what [match] lists on the source, once opened. */
+    private data class Search(
+        val sourceId: Long,
+        val answered: Boolean,
+        val match: Manga?,
+        val blocked: Boolean = false,
+        val list: SourceChapterList? = null,
     )
+
+    private class Searches(preferenceStore: PreferenceStore) {
+        // Shared by every manga searched at once, so one waiting on its slowest sources leaves the rest to the others
+        val slots = Semaphore(SEARCH_PARALLELISM)
+        val failingSources = FailingSources()
+        val siteLimits = SiteLimits(preferenceStore)
+    }
 
     private fun String.normalizedForMatch(): String {
         return lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
@@ -352,6 +443,7 @@ private const val RAMP_UP_AFTER_ANSWERS = 3
 // Too many requests, forbidden and unavailable, the answers a site gives an app it's turning away
 private val BLOCKING_HTTP_CODES = setOf(403, 429, 503)
 private val SEARCH_TIMEOUT = 8.seconds
+private val OPEN_TIMEOUT = 20.seconds
 
 // Long enough that most runs search only what's new, short enough that a title a source adds later is still found
 private val SEARCH_MEMORY = 30.days
